@@ -40,9 +40,9 @@ A category is itself an entity and may be reviewed in another category. This all
 
 There are no protocol-defined fixed rating dimensions. Every ordinary category is user-defined, and any category may be used to review any eligible target. Clients may offer conventional defaults, but those defaults have no special status in the protocol.
 
-One category has a special protocol role: the **root category**, whose identifier is the empty string `""` in the destination position. Ratings in the root category express general, rather than subject-specific, relevance or evaluation. The root category is still an ordinary category entity for purposes of the rating graph and inference rules; its special role is in how clients interpret it for global visibility.
+One category has a special protocol role: the **root category**, whose identifier is the empty string `""` in the dimension position. Ratings in the root category express general, rather than subject-specific, relevance or evaluation. The root category is still an ordinary category entity for purposes of the rating graph and inference rules; its special role is in how clients interpret it for global visibility.
 
-The root target and root category are distinct. The root target is a content identifier used in the target position; the root category is an empty category identifier used in the destination position.
+The root target and root category are distinct. The root target is a content identifier used in the target position; the root category is an empty category identifier used in the dimension position.
 
 ### 1.2 Rating Values
 
@@ -57,7 +57,7 @@ Zero and null are distinct. A zero is an active rating that expresses neutrality
 
 A null-valued record can serve to retract a previously issued numerical rating. It can also retain a comment while withdrawing the numerical rating that accompanied it. Null is therefore not reserved exclusively for retraction: its meaning is simply that the current review has no numerical value.
 
-A missing review record means that the reviewer has not issued a review for that target in that destination. Like a current null-valued record, it supplies no active numerical rating to inference or aggregation. Unlike a null-valued record, however, its absence is not an explicit update and cannot supersede an older record during synchronization.
+A missing review record means that the reviewer has not issued a review for that target in that dimension. Like a current null-valued record, it supplies no active numerical rating to inference or aggregation. Unlike a null-valued record, however, its absence is not an explicit update and cannot supersede an older record during synchronization.
 
 A null-valued record that supersedes an earlier numerical value withdraws that value. It must be retained as the newest known state so that an older numerical rating is not inadvertently resurrected when records are exchanged.
 
@@ -84,15 +84,15 @@ Every numerical rating connects three entities in three distinct roles:
 
 1. The **user** issuing the review, called the *reviewer*.
 2. The **target** being reviewed.
-3. The **category** in which the target is being rated, called the *destination*.
+3. The **category** in which the target is being rated, called the *dimension*.
 
 These three roles form a conceptual **rating triangle**.
 
-The *target* may be content, a user, or a category. The *reviewer* is always a user, and the *destination* is normally an ordinary category.
+The *target* may be content, a user, or a category. The *reviewer* is always a user, and the *dimension* is normally an ordinary category.
 
 The role positions remain distinct even when an entity occupies more than one role, as when a user reviews themselves. A rating triangle is a conceptual three-role relationship, not a requirement that all three entity identifiers be different.
 
-A comment-only review has a reviewer and a target, but uses a synthetic destination identifier to distinguish it from other contributions by the same reviewer to the same target. It is still a review and can itself be targeted by another review. If it has no numerical value, it does not create a rating triangle.
+A comment-only review has a reviewer and a target, but uses a synthetic dimension identifier to distinguish it from other contributions by the same reviewer to the same target. It is still a review and can itself be targeted by another review. If it has no numerical value, it does not create a rating triangle.
 
 The graph is built from numerical rating triangles. Valid combinations of two triangles can imply additional, derived rating triangles. Those derived triangles can in turn participate in further inferences, creating derivations through users, content, and categories.
 
@@ -120,7 +120,7 @@ A review record is a signed data structure representing one user's current or hi
   "target":        "<target-identifier>",
   "target_type":   "<content | user | category>",
   "target_hash":   "<algorithm:hexdigest>",
-  "destination":   "<normalized-category-name or comment identifier>",
+  "dimension":   "<normalized-category-name or comment identifier>",
   "value":         <number in [-1, +1] | null>,
   "comment":       "<text>",
   "timestamp":     <unix timestamp, integer seconds>,
@@ -147,37 +147,37 @@ The root target is represented by `target_type: "content"` and `target: ""`. It 
 
 **`target_hash`** — optional string. A cryptographic hash of the exact content payload being reviewed, expressed as `algorithm:hexdigest` (see Section 2.5). It is permitted only when `target_type` is `"content"` and the target has an identifiable content payload. It identifies the particular content snapshot the reviewer evaluated, but is not part of the review's identity or supersedence key.
 
-**`destination`** — string. For a numerical rating, this is the normalized category name along which the target is being rated. The empty string `""` identifies the root category. For an independently identifiable comment-only contribution, it is a synthetic destination identifier in the reserved comment namespace described in Section 2.2.
+**`dimension`** — string. For a numerical rating, this is the normalized category name along which the target is being rated. The empty string `""` identifies the root category. For an independently identifiable comment-only contribution, it is a synthetic dimension identifier in the reserved comment namespace described in Section 2.2.
 
 **`value`** — required. A number in [-1, +1], or `null` to indicate that the current review expresses no numerical rating. Null may withdraw a previously issued numerical rating, but does not require the accompanying comment to be removed.
 
 **`comment`** — optional string. The text accompanying the review. It may provide evaluation, explanation, description, or conversational content. The comment is plain text; its interpretation and presentation are client responsibilities.
 
-**`timestamp`** — integer. Unix timestamp (seconds since epoch) at which this particular record was issued. Used to determine which record is current for a given reviewer-target-destination tuple. It is not used as a recency weight in aggregation.
+**`timestamp`** — integer. Unix timestamp (seconds since epoch) at which this particular record was issued. Used to determine which record is current for a given reviewer-target-dimension tuple. It is not used as a recency weight in aggregation.
 
 **`public`** — boolean. If `false`, the record is private and is not transmitted to peers. It still affects the issuing user's local graph and aggregates. If `true`, the record is eligible for distribution to peers.
 
 **`signature`** — a cryptographic signature over all other fields, using the user's private key. The exact signature scheme is specified in `identity.md`.
 
-The tuple `(reviewer, target_type, target, destination)` identifies the logical review being updated. A user may have only one current review for a given tuple, although historical superseded records may be retained.
+The tuple `(reviewer, target_type, target, dimension)` identifies the logical review being updated. A user may have only one current review for a given tuple, although historical superseded records may be retained.
 
 A review record may be:
 
-| Form | Destination | Value | Comment |
+| Form | Dimension | Value | Comment |
 |---|---|---|---|
 | Rating only | Ordinary category | Numeric | Omitted |
 | Rating with commentary | Ordinary category | Numeric | Present |
 | Comment only | Synthetic comment identifier | `null` | Required and nonempty |
 | Comment retained after rating withdrawal | Ordinary category | `null` | Present |
-| Retraction or withdrawal of a contribution | Same destination as the contribution | `null` | Omitted |
+| Retraction or withdrawal of a contribution | Same dimension as the contribution | `null` | Omitted |
 
-These examples describe common uses, not an exhaustive list of permitted combinations. A synthetic destination is an identity namespace, not a mechanism for restricting which numerical values may be recorded there. Any numerical value in a synthetic destination participates in the ordinary inference rules just like a value in any other destination.
+These examples describe common uses, not an exhaustive list of permitted combinations. A synthetic dimension is an identity namespace, not a mechanism for restricting which numerical values may be recorded there. Any numerical value in a synthetic dimension participates in the ordinary inference rules just like a value in any other dimension.
 
 A review targeting the root target is a normal content-targeted review. It may contain a numerical rating, a comment, or both. It does not automatically cause other reviews of the root target to inherit its numerical value.
 
 A null-valued record with a comment retains that comment as part of the current review while expressing no numerical rating. A later record may remove the comment while retaining the same tuple, thereby withdrawing the commentary too.
 
-### 2.2 Comment-Only Reviews and Synthetic Destinations
+### 2.2 Comment-Only Reviews and Synthetic Dimensions
 
 A comment-only review has no numerical rating, but still needs a unique identity so that:
 
@@ -186,9 +186,9 @@ A comment-only review has no numerical rating, but still needs a unique identity
 - Other reviews can target the comment as a specific contribution.
 - Comment-only reviews can serve as standalone opening posts or replies in discussions.
 
-To provide this identity without adding another field to the review tuple, independently identifiable comment-only reviews use a reserved synthetic destination namespace.
+To provide this identity without adding another field to the review tuple, independently identifiable comment-only reviews use a reserved synthetic dimension namespace.
 
-A synthetic comment destination has this form:
+A synthetic comment dimension has this form:
 
 ```text
 !comment:sha256:<lowercase-hex-digest>
@@ -198,7 +198,7 @@ The digest is generated when the comment is first created:
 
 ```text
 SHA-256(
-    UTF8("neusnet-comment-destination-v1\0")
+    UTF8("neusnet-comment-dimension-v1\0")
     || UTF8(JCS({
          "reviewer": <reviewer>,
          "target_type": <target_type>,
@@ -216,28 +216,26 @@ Where:
 - `JCS` is the JSON Canonicalization Scheme specified by [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785).
 - The SHA-256 digest is encoded as lowercase hexadecimal.
 
-The reviewer and target are included in the digest even though they are also part of the review identity tuple. This makes the synthetic destination itself specific to the original contribution, rather than only to a piece of text published at a particular time.
+The reviewer and target are included in the digest even though they are also part of the review identity tuple. This makes the synthetic dimension itself specific to the original contribution, rather than only to a piece of text published at a particular time.
 
-The initial timestamp is used as a creation nonce. Two identical comments by the same reviewer on the same target created in the same second produce the same synthetic destination and therefore the same logical review. They are treated as the same contribution rather than separate comments. This is intentional: such contributions are presumed to be duplicates.
+The initial timestamp is used as a creation nonce. Two identical comments by the same reviewer on the same target created in the same second produce the same synthetic dimension and therefore the same logical review. They are treated as the same contribution rather than separate comments. This is intentional: such contributions are presumed to be duplicates.
 
-The synthetic destination is calculated only when the comment is first created. It is **not recalculated when the comment is edited**. Every subsequent record updating that same comment must retain the original synthetic destination, even when the current comment text or timestamp differs from the initial values.
+The synthetic dimension is calculated only when the comment is first created. It is **not recalculated when the comment is edited**. Every subsequent record updating that same comment must retain the original synthetic dimension, even when the current comment text or timestamp differs from the initial values.
 
-The initial timestamp does not need to be retained in a separate field. If the initial record is available, a client can verify that its synthetic destination matches the formula. If only a later edited record is available, the original timestamp and comment may not be recoverable, so the client cannot independently recompute the destination. In that case, the destination is treated as the signed identity of the contribution. Its authenticity is established by the reviewer's signature, not by the ability to reconstruct the initial hash input.
+The reserved prefix `!comment:` cannot occur in a valid ordinary category identifier under the category normalization rules in Section 6. Clients can therefore recognize synthetic dimensions without confusing them with ordinary categories.
 
-The reserved prefix `!comment:` cannot occur in a valid ordinary category identifier under the category normalization rules in Section 6. Clients can therefore recognize synthetic destinations without confusing them with ordinary categories.
-
-Synthetic destinations are not ordinary user-facing categories. Clients should not:
+Synthetic dimensions are not ordinary user-facing categories. Clients should not:
 - List them among the user's ordinary categories.
 - Present them as available category choices.
 - Treat them as ordinary category preferences or category filters.
 
-However, synthetic destinations are valid destination identifiers in the review graph. They are not excluded from the inference rules. If a numerical review uses a synthetic destination, it participates in inference exactly as a numerical review using any other destination.
+However, synthetic dimensions are valid dimension identifiers in the review graph. They are not excluded from the inference rules. If a numerical review uses a synthetic dimension, it participates in inference exactly as a numerical review using any other dimension.
 
 ### 2.3 Review Identity and Supersedence
 
 The logical identity of a review is the tuple:
 
-`(reviewer, target_type, target, destination)`
+`(reviewer, target_type, target, dimension)`
 
 A new record with the same tuple supersedes the previous record for that review.
 
@@ -247,7 +245,7 @@ For example:
 
 - A user may edit a numerical rating by issuing a newer record with the same tuple and a different `value`.
 - A user may edit the comment accompanying a numerical rating by issuing a newer record with the same tuple and a different `comment`.
-- A user may edit a comment-only review by issuing a newer record with the same tuple, retaining its synthetic destination while changing its `comment`.
+- A user may edit a comment-only review by issuing a newer record with the same tuple, retaining its synthetic dimension while changing its `comment`.
 - A user may withdraw a numerical rating by issuing a newer record with `value: null` and the same tuple, optionally retaining its comment.
 - A user may withdraw the entire current contribution by issuing a newer record with `value: null`, omitting its comment, and retaining the same tuple.
 
@@ -259,7 +257,7 @@ The comparison is based on `timestamp`:
 
 Records are taken whole. A newer record replaces the previous record entirely; fields are not merged. For example, if a newer record omits a previously present comment, that comment is no longer part of the current review.
 
-For an initial record, the timestamp is also the creation time used to generate a synthetic comment destination, if applicable. Subsequent records retain the same destination but use a new timestamp. There is no separate stored creation timestamp.
+For an initial record, the timestamp is also the creation time used to generate a synthetic comment dimension, if applicable. Subsequent records retain the same dimension but use a new timestamp. There is no separate stored creation timestamp.
 
 There are therefore three relevant states for a given tuple:
 
@@ -343,7 +341,7 @@ SHA-256(
          "reviewer": <reviewer>,
          "target_type": <target_type>,
          "target": <target>,
-         "destination": <destination>
+         "dimension": <dimension>
        }))
 )
 ```
@@ -359,11 +357,11 @@ For example, if Alice creates a comment-only review of a webpage, its identifier
 - Alice's user identifier.
 - Target type `"content"`.
 - The webpage's identifier.
-- The synthetic comment destination.
+- The synthetic comment dimension.
 
 Bob can then issue a review with target type `"content"` and that derived identifier as its target. If Alice later edits her original comment, Bob's reply still points to the same logical review.
 
-A standalone opening post is similarly addressable. It uses the root target, represented by `target_type: "content"` and `target: ""`, and its synthetic destination. Other users reply to its derived review identifier.
+A standalone opening post is similarly addressable. It uses the root target, represented by `target_type: "content"` and `target: ""`, and its synthetic dimension. Other users reply to its derived review identifier.
 
 The review identifier is a logical identifier, not a content hash of the latest signed record. Each superseding record is still independently signed and may have its own content-addressed transport representation.
 
@@ -383,14 +381,14 @@ to represent a rating triangle in which:
 
 - `r` is the reviewer.
 - `t` is the target.
-- `d` is the destination.
+- `d` is the dimension.
 - `v` is the rating value or derived strength.
 
 For example:
 
 `R(Alice, Bob, philosophy; +0.8)`
 
-means Alice rates Bob +0.8 in the destination `philosophy`.
+means Alice rates Bob +0.8 in the dimension `philosophy`.
 
 Likewise:
 
@@ -398,13 +396,13 @@ Likewise:
 
 means Alice rates the category `philosophy` +0.7 in `important`.
 
-A valid rating triangle always has one reviewer role, one target role, and one destination role. The reviewer is always a user, the destination is always a destination identifier, and the target may be content, a user, or a category.
+A valid rating triangle always has one reviewer role, one target role, and one dimension role. The reviewer is always a user, the dimension is normally a category, and the target may be content, a user, or a category.
 
 Only reviews with a non-null numeric `value` create rating triangles. A null-valued review does not create a numerical relationship, whether or not it contains a comment.
 
 The role of an entity in a triangle matters. Two triangles sharing the same entity identifiers do not necessarily form a valid inference: the roles those entities occupy must also match one of the inference rules below.
 
-The root category is represented by the empty string in the destination position. For example:
+The root category is represented by the empty string in the dimension position. For example:
 
 `R(Alice, philosophy, ""; +0.8)`
 
@@ -416,7 +414,7 @@ Only the following four rules produce inferred rating triangles. Each rule combi
 
 The strength of each inferred triangle is the product of the strengths of the two input triangles.
 
-#### Rule 1: User Affinity Through a Shared Target and Destination
+#### Rule 1: User Affinity Through a Shared Target and Dimension
 
 When two different users rate the same target in the same category, their ratings imply an affinity between those users in that category.
 
@@ -470,7 +468,7 @@ The inferred relationship is bidirectional. The two ratings establish an associa
 
 For example, if a user rates a review positively in `philosophy` and positively in `important`, that is evidence of a positive relationship between those categories for that user's ratings. If the ratings have opposing signs, the inferred relationship is negative.
 
-The inferred triangles retain the shared user as their reviewer. The inference does not remove that user and turn the result into an unqualified, user-independent relationship between destinations.
+The inferred triangles retain the shared user as their reviewer. The inference does not remove that user and turn the result into an unqualified, user-independent relationship between dimensions.
 
 The root category is not exempt from this rule. If a user rates the same target in an ordinary category and in the root category, those ratings can imply an affinity between the ordinary category and the root category.
 
@@ -497,7 +495,7 @@ For example, if Alice rates Bob positively in `philosophy`, and Bob rates a revi
 
 The reverse inference does not follow automatically.
 
-The user relationship may be explicit or inferred through Rule 1. In either case, its category/destination role must align with the category in which the rating is being propagated.
+The user relationship may be explicit or inferred through Rule 1. In either case, its category/dimension role must align with the category in which the rating is being propagated.
 
 #### Rule 4: Transitivity Through a Category
 
@@ -568,8 +566,8 @@ Although the two triangles share Bob and `philosophy`, those entities exchange t
 
 More generally:
 
-- Sharing a target and destination permits the user-affinity inference in Rule 1.
-- Sharing a category as both destination and target in the roles required by Rule 4 permits transitivity through that category.
+- Sharing a target and dimension permits the user-affinity inference in Rule 1.
+- Sharing a category as both dimension and target in the roles required by Rule 4 permits transitivity through that category.
 - Sharing a reviewer and target permits the category-affinity inference in Rule 2.
 - Sharing a user as both reviewer and target in the roles required by Rule 3 permits transitivity through that user.
 - Other combinations do not imply a rating.
@@ -620,7 +618,7 @@ A derived triangle has the same three roles as an ordinary rating:
 
 - A user/reviewer.
 - A target.
-- A category/destination.
+- A category/dimension.
 
 Its strength is the product of the strengths of the two input triangles.
 
@@ -632,7 +630,7 @@ Derived triangles may be used as inputs to further applications of the four infe
 
 ### 4.2 Separate Derivations and Separate Evidence
 
-Different valid derivations remain distinct even when they produce triangles with the same reviewer, target, and destination.
+Different valid derivations remain distinct even when they produce triangles with the same reviewer, target, and dimension.
 
 An explicit review is never merged with inferred relationships into a single edge or averaged together with them to produce one effective direct relationship.
 
@@ -670,14 +668,14 @@ A single original review record may participate in many different derivations, a
 
 All distinct valid derivations contribute, regardless of their length or the existence of shorter derivations producing the same rating triangle.
 
-A longer derivation is not discarded merely because a shorter derivation also produces the same reviewer, target, and destination.
+A longer derivation is not discarded merely because a shorter derivation also produces the same reviewer, target, and dimension.
 
 This preserves the distinction between direct ratings and inferred evidence. An explicit rating can provide one derivation while numerous independent or overlapping inferred derivations provide additional evidence at greater distances.
 
 For example:
 
 - Alice's direct rating of Bob provides a derivation of a rating of Bob by Alice.
-- Two ratings of the same target and destination by Alice and Bob provide a separate derivation of an inferred relationship between them.
+- Two ratings of the same target and dimension by Alice and Bob provide a separate derivation of an inferred relationship between them.
 - A further rating by Bob can extend either derivation to a rating of another target by Alice.
 
 The derivations remain separate contributions. Their distances determine how they are combined during aggregation in Section 5.
@@ -730,19 +728,19 @@ A derived result that depends on any private review remains private to the clien
 
 ### 5.1 Overview
 
-An aggregate rating estimates how an evaluator regards a target in a particular destination, using all distinct valid derivations of that rating from the evaluator's currently known graph.
+An aggregate rating estimates how an evaluator regards a target in a particular dimension, using all distinct valid derivations of that rating from the evaluator's currently known graph.
 
-The calculation is destination-specific. A rating of a target in another destination is not direct evidence for the destination currently being evaluated, although it may contribute to a valid derivation that carries a rating into the destination being evaluated.
+The calculation is dimension-specific. A rating of a target in another dimension is not direct evidence for the dimension currently being evaluated, although it may contribute to a valid derivation that carries a rating into the dimension being evaluated.
 
 No computed aggregate is transmitted as a protocol rating. Each client derives aggregates locally from the review records and graph it currently knows.
 
-**Intermediate derived triangles are not aggregated before further inference.** Every valid derivation is propagated through subsequent inference steps with its own strength and distance. α and δ are applied only when calculating the aggregate for the final reviewer, target, and destination being evaluated.
+**Intermediate derived triangles are not aggregated before further inference.** Every valid derivation is propagated through subsequent inference steps with its own strength and distance. α and δ are applied only when calculating the aggregate for the final reviewer, target, and dimension being evaluated.
 
 This is important because aggregating an intermediate triangle could discard information about the separate strengths and distances of its supporting derivations. In particular, opposing derivations that aggregate to zero must remain distinct evidence when propagated further; they must not be collapsed into a zero-strength relationship that erases their evidential contribution.
 
 ### 5.2 Contributions
 
-For an evaluator `A`, target `T`, and destination `D`, an aggregate is built from all distinct valid derivations that produce a rating triangle:
+For an evaluator `A`, target `T`, and dimension `D`, an aggregate is built from all distinct valid derivations that produce a rating triangle:
 
 `R(A, T, D; v)`
 
@@ -930,7 +928,7 @@ The resulting derivation has:
 
 This contribution remains separate from the explicit trust derivation at distance 1. The inferred affinity does not dilute Alice's explicit +1 rating of Bob.
 
-If Alice and Bob had rated many shared reviews, each distinct valid derivation through a shared target and destination could contribute separately at its own distance. α and δ determine how those contributions combine with one another and with nearer evidence.
+If Alice and Bob had rated many shared reviews, each distinct valid derivation through a shared target and dimension could contribute separately at its own distance. α and δ determine how those contributions combine with one another and with nearer evidence.
 
 **Category propagation**
 
@@ -948,7 +946,7 @@ By Rule 4, these imply a rating of `ReviewY` in `important` with:
 - Signed contribution: `+0.72`
 - Derivation count: `1`
 
-This is another distinct derivation, even though it has the same evaluator, target, and destination as the direct rating and the other derivations.
+This is another distinct derivation, even though it has the same evaluator, target, and dimension as the direct rating and the other derivations.
 
 **Shared evidence in separate branches**
 
@@ -992,9 +990,9 @@ Discovering a new review may:
 - Change the strength of a derived triangle.
 - Introduce additional derivations at new distances.
 - Change the derivation count or signed sum in one or more distance layers.
-- Change aggregates for other targets, destinations, or reviewers through further valid derivations.
+- Change aggregates for other targets, dimensions, or reviewers through further valid derivations.
 
-These changes may cascade through multiple derivations, destinations, targets, and reviewers.
+These changes may cascade through multiple derivations, dimensions, targets, and reviewers.
 
 Clients are responsible for invalidating cached results and recomputing derived values when relevant records or relationships change. The protocol does not prescribe a particular caching or recomputation implementation.
 
@@ -1006,7 +1004,7 @@ The mathematical result should not depend on record-discovery order. Implementat
 
 ### 5.8 Global Visibility and Threshold
 
-The root category is the universal destination for global visibility and relevance.
+The root category is the universal dimension for global visibility and relevance.
 
 A client's global view is determined by the aggregate rating of each candidate target in the root category:
 
@@ -1071,13 +1069,13 @@ A client may provide interfaces for users to discover, rate, and adjust categori
 
 Categories are identified by normalized strings. The normalized identifier is globally shared: two users referring to the same normalized name refer to the same category, even if they intended different meanings or use the word differently.
 
-Categories have no owners, creators with privileged control, authoritative definitions, or registration process. A category is simply the string used to refer to it. It becomes known to a client when a valid review record references it as a target or destination.
+Categories have no owners, creators with privileged control, authoritative definitions, or registration process. A category is simply the string used to refer to it. It becomes known to a client when a valid review record references it as a target or dimension.
 
 There is no protocol-level alias, translation, or competing-definition mechanism. Users who disagree about whether a category applies to something may express that disagreement through their own reviews.
 
 The empty string `""` is the unique root category identifier. It is the sole exception to the ordinary category normalization rules requiring a nonempty canonical identifier. It does not require a separate creation or registration process; it is simply the unique empty string, with the special root-category semantics defined in this specification.
 
-The reserved synthetic comment namespace is not an ordinary category namespace. Synthetic destinations are generated according to Section 2.2, but are valid destination identifiers and participate in the inference rules in the same way as ordinary category identifiers.
+The reserved synthetic comment namespace is not an ordinary category namespace. Synthetic dimensions are generated according to Section 2.2, but are valid dimension identifiers and participate in the inference rules in the same way as ordinary category identifiers.
 
 ### 6.2 Canonical Form
 
@@ -1118,21 +1116,21 @@ Clients must validate category identifiers using a Unicode version they support.
 
 If a client cannot validate an identifier under any Unicode version it supports, it must reject the record rather than store or forward an unvalidated category identifier.
 
-Clients must not silently rewrite a received record's destination category identifier during validation.
+Clients must not silently rewrite a received record's dimension category identifier during validation.
 
 Consequently, older clients may reject identifiers that use characters or normalization behavior introduced in newer Unicode versions, while newer clients may be able to validate, retain, and share those records. This compatibility limitation does not require every client to adopt a single Unicode version in advance.
 
-The empty string root identifier is not affected by Unicode normalization or case folding. Synthetic comment destinations are validated according to their reserved format, not the ordinary category normalization procedure.
+The empty string root identifier is not affected by Unicode normalization or case folding. Synthetic comment dimensions are validated according to their reserved format, not the ordinary category normalization procedure.
 
 ### 6.4 Canonical Record Values
 
-Review records using ordinary categories as destinations must contain canonical category identifiers. Clients should normalize user input before creating records.
+Review records using ordinary categories as dimensions must contain canonical category identifiers. Clients should normalize user input before creating records.
 
-Receivers must validate canonical identifiers and reject noncanonical values rather than silently normalizing them. This ensures that all clients interpret an accepted record as referring to the same destination category.
+Receivers must validate canonical identifiers and reject noncanonical values rather than silently normalizing them. This ensures that all clients interpret an accepted record as referring to the same dimension category.
 
-The empty string is valid as the root destination and must be preserved exactly.
+The empty string is valid as the root dimension and must be preserved exactly.
 
-A synthetic comment destination is valid only if it conforms to the reserved format in Section 2.2. It must not be interpreted as an ordinary category. It may nevertheless participate in inference as a destination identifier.
+A synthetic comment dimension is valid only if it conforms to the reserved format in Section 2.2. It must not be interpreted as an ordinary category. It may nevertheless participate in inference as a dimension identifier.
 
 ### 6.5 No Encoded Hierarchy
 
@@ -1158,7 +1156,7 @@ The review protocol defines the individual signed review record as its wire-form
 
 Transport implementations may batch multiple review records into a message or response for efficiency. Such batching is a transport-level choice and does not change the identity, provenance, visibility, or validation requirements of the individual records.
 
-Every record retains its original `reviewer` and signature so that recipients can verify its authenticity. A recipient determines the current record for each `(reviewer, target_type, target, destination)` tuple according to §2.3.
+Every record retains its original `reviewer` and signature so that recipients can verify its authenticity. A recipient determines the current record for each `(reviewer, target_type, target, dimension)` tuple according to §2.3.
 
 The review identifier derived from that tuple (Section 2.6) is used when a review itself is referenced as a target.
 
