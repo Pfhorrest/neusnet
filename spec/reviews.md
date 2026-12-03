@@ -191,7 +191,7 @@ To provide this identity without adding another field to the review tuple, indep
 A synthetic comment dimension has this form:
 
 ```text
-!comment:sha256:<lowercase-hex-digest>
+#sha256:<lowercase-hex-digest>
 ```
 
 The digest is generated when the comment is first created:
@@ -222,7 +222,7 @@ The initial timestamp is used as a creation nonce. Two identical comments by the
 
 The synthetic dimension is calculated only when the comment is first created. It is **not recalculated when the comment is edited**. Every subsequent record updating that same comment must retain the original synthetic dimension, even when the current comment text or timestamp differs from the initial values.
 
-The reserved prefix `!comment:` cannot occur in a valid ordinary category identifier under the category normalization rules in Section 6. Clients can therefore recognize synthetic dimensions without confusing them with ordinary categories.
+The reserved prefix `#` cannot occur in a valid ordinary category identifier under the category normalization rules in Section 6. Clients can therefore recognize synthetic dimensions without confusing them with ordinary categories.
 
 Synthetic dimensions are not ordinary user-facing categories. Clients should not:
 - List them among the user's ordinary categories.
@@ -1106,7 +1106,7 @@ Examples of intended normalization include:
 
 The empty string is valid only as the root category identifier. An ordinary category identifier that cannot be normalized to a valid canonical form must be rejected.
 
-The synthetic comment namespace is exactly the reserved `!comment:sha256:` prefix followed by a lowercase 64-character hexadecimal digest. It is never a valid ordinary category identifier.
+The synthetic comment namespace is exactly the reserved `#sha256:` prefix followed by a lowercase 64-character hexadecimal digest. It is never a valid ordinary category identifier.
 
 ### 6.3 Unicode Version Compatibility
 
