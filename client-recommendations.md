@@ -2,150 +2,175 @@
 
 *Working draft — design phase*
 
-This document collects recommended (non-mandatory) client behaviors and interface patterns for neusnet implementations. None of what follows is a protocol requirement — everything here could be implemented differently or omitted entirely without breaking interoperability with other clients. It is a companion to [../README.md](../README.md) (overview and motivation), [ratings.md](ratings.md) (Layer 1: Rating Protocol), [metadata.md](metadata.md) (Layer 2: Content Metadata), [identity.md](identity.md) (Layer 3: Identity), and [hosting.md](hosting.md) (Layer 4: Content Hosting and Distribution).
+This document collects recommended, non-mandatory client behaviors and interface patterns for neusnet implementations. None of what follows is a protocol requirement: implementations may differ or omit these features without breaking interoperability. It is a companion to [README.md](README.md) (overview and motivation), [spec/reviews.md](spec/reviews.md) (Layer 1: Review Protocol), [spec/identity.md](spec/identity.md) (Layer 2: Identity), and [spec/hosting.md](spec/hosting.md) (Layer 3: Content Hosting and Distribution).
 
 ---
 
-## The Endorsed Content List
+## Review and Content Discovery
 
-Every user's set of positively-rated post identifiers — regardless of where those posts are hosted — functions as a **unified discovery feed**. Whether an identifier in that list is an IPFS CID, a BitTorrent magnet link, or a URL to a post on Mastodon or Bluesky, peers pull from it the same way. This means the pinning behavior and the gossip discovery protocol are the same mechanism viewed from two angles: pinning is what you do locally with content you endorse, and sharing your list of endorsed identifiers is how peers discover new content. One list serves both purposes across all hosting backends simultaneously.
+Peers should exchange signed public review records, including records they have retrieved from other peers. Since review records are intended to be small, clients should generally prefer exchanging the matching records themselves rather than only exchanging identifiers that require a second round of fetching. Relays and caches should preserve the original signed records rather than rewriting or re-signing them.
 
-In an IPFS deployment, clients should consider automatically **pinning** content from this list — keeping a local copy and contributing to its availability on the network:
+A client can use these records to build a local view of the review graph, while retrieving the referenced content separately when needed. A review may refer to content hosted elsewhere, to another review, to a user, or to a category. Clients should not require externally hosted content to be imported into a separate neusnet post or metadata object before it can be reviewed.
 
-- **Metadata files** for all positively-rated posts should always be pinned locally — they are small and their availability is important for graph traversal.
-- **Full content payloads** (especially large media files) might only be pinned above a higher rating threshold, or only for content below a configurable file size limit, to avoid undue storage consumption.
-- If the user subscribes to a remote pinning service, highly-rated content can be pinned there too, ensuring availability when the local machine is offline. Which pinning service to use, and at what threshold, should be **user-configured** — the client should not choose a remote service on the user's behalf.
+In an IPFS deployment, clients can consider pinning records and content that they find useful (e.g. positively rated):
 
-Conversely, content that has been retrieved and processed but rated negatively can be **unpinned and garbage-collected** after a grace period. The user has contributed to the network by retrieving it; they are not obligated to continue hosting it.
+- **Review records** are generally small and useful to retain for graph traversal and discussion. Clients may pin the current public records they rely on, subject to storage limits and the user's retention preferences.
+- **Referenced content** may be much larger. Clients might pin it only above a configurable endorsement threshold, below a configurable file-size limit, or when the user explicitly requests it.
+- **Remote pinning** can help keep selected content available while a user's own device is offline. Which service to use and what to pin should remain user-configurable; a client should not choose a remote service on the user's behalf.
 
-## Channels
+Conversely, content retrieved and processed but found unhelpful (e.g. negatively rated) can eventually be unpinned or garbage-collected. Users contribute by reviewing and sharing content; they are not obligated to host everything they have encountered indefinitely.
 
-A **channel** is a persistent, user-defined feed rooted in one or more tags, optionally extended with a local taxonomy. Clients should support channels as a first-class navigation element — the primary way users organise their ongoing reading and participation rather than performing ad hoc searches.
+An endorsement or pinning policy is a local client choice. It should not be confused with a protocol-level guarantee that positively reviewed content will remain available.
 
-The recommended channel interface provides:
+## Cached Review Distribution
 
-**Browsing affordances.** Subtags that share the channel's root component (e.g. `#philosophy.epistemology` in a `#philosophy` channel) are included automatically by the tag search rules and need no suggestion. The only suggestions a client needs to make are **cross-hierarchy component inclusions**: when posts in a channel frequently carry a subtag whose leaf component also appears as a bare tag or under a different parent, the client may suggest including that component more broadly. For example, if `#philosophy.epistemology` is common in a user's `#philosophy` channel, the client might ask whether bare `#epistemology` posts should also be included. Every such suggestion must state its exact scope plainly — "this will include all posts where `epistemology` appears as a tag segment anywhere" — because the client cannot know whether the suggestion is a good one or an overly broad one; only the user can make that call. Users can accept, or permanently dismiss a suggestion to signal that the tagging pattern that generated it isn't one worth reinforcing.
+Proximal peers can serve not only their own current public review records but also **cached copies of review records** they have retrieved from other peers. This can give a client a useful approximation of a broader graph without requiring it to crawl outward hop by hop before it has enough information to be useful.
 
-**Post composition.** Composing a post from within a channel should pre-populate the appropriate tag. For a root channel (`#philosophy`), the post is tagged `#philosophy`. For a subchannel (`#philosophy → #epistemology`), the post is tagged `#philosophy.epistemology`. This removes the friction of manual tagging for conversational posts and, crucially, ensures that participation in a channel generates the tagging signal that makes the channel's taxonomy visible to other users' clients through the trust graph. Users simply post into a channel as they would send a message to an IRC channel; the tagging happens automatically and propagates the community's conceptual structure.
+A client can operate in two modes simultaneously:
 
-**Top-level discovery.** The client should offer a browsable index of tag components derived from posts by positive-affinity users — a personal "topics" view that reflects what the user's corner of the network actually discusses. This serves as the entry point for users building their initial channel set and for exploring beyond established channels.
+- **Fast approximate mode:** cached review records from proximal peers are available immediately and provide a useful working approximation of the graph.
+- **Lazy verification mode:** the client contacts more distant peers and, where appropriate, the original reviewers to discover newer records and update its local view.
 
-The naming is intentional. IRC channels are `#`-demarcated; neusnet tags are `#`-demarcated. The `#` that prefixes a tag and the `#` that prefixes an IRC channel name are the same symbol doing the same job. A neusnet channel rooted in `#philosophy` is, in a direct sense, `#philosophy` — the same kind of named, topic-scoped gathering place, but without any server that owns it or operator who can kick you out.
+All review records are signed by their original reviewers. A relay can therefore forward a record without being able to alter its signed contents undetectably. Clients should nevertheless distinguish authenticity from freshness and completeness: a valid signature does not prove that a cached record is the newest one, or that a peer has provided every relevant record.
 
-## Cached Rating Distribution
+When a client discovers conflicting versions of the same review, it should apply the review protocol's timestamp and supersedence rules rather than trusting whichever peer supplied a record most recently. Peers may cache and redistribute records, but should preserve their original signatures and identity.
 
-Proximal peers should serve not only their own rating records but also **cached copies of rating records** they have retrieved from their own proximal peers. This means that when your client fetches ratings from a directly-connected peer, it receives an immediate approximation of the broader graph — ratings from peers-of-peers and beyond — without having to crawl outward hop by hop before anything is useful.
+The default exchange can focus on each review's newest known record, with older history available when requested or when a client has a particular reason to retain it. This keeps routine synchronization lightweight while allowing clients to support historical views where useful.
 
-Your client then operates in two modes simultaneously:
+## Channels as Saved Views
 
-- **Fast approximate mode**: cached ratings from proximal peers are available immediately on startup and provide a useful working approximation of the full graph.
-- **Slow precise mode**: your client lazily reaches out directly to more distal peers to verify whether the cached versions it received are current, updating its local view as fresher data arrives.
+A **channel** is a persistent, user-defined view over the review graph. It may focus on a category, a group of related categories, or a more elaborate combination of review and content filters. Channels are useful as a primary navigation and discovery mechanism, but they are not separate network locations or containers into which content is published.
 
-This lazy verification step also provides a natural integrity check. A proximal peer cannot silently manipulate what you see from people further out without the manipulation being detectable as soon as your client makes direct contact with those further peers and finds a discrepancy. Since all rating records are cryptographically signed by their original authors, any tampering is immediately evident. And any peer caught serving falsified or selectively withheld cached ratings loses affinity with you as a consequence — reducing their influence over your view going forward. The incentive structure discourages manipulation without requiring a separate enforcement mechanism.
+Categories are freeform names, not a hierarchical tag system. A category's relationship to another category is expressed through reviews and the graph's ordinary inference rules, not by shared spelling, punctuation, or a parent-child naming convention. Clients should therefore avoid treating a category such as `philosophy.epistemology` as a subcategory of `philosophy` merely because of its name.
 
-## Rating Dimension UI
+A useful channel interface might offer:
 
-The four core rating dimensions — True, Good, Important, and New — can be difficult to convey through labels alone. Clients are encouraged to represent them with icons that communicate their intended meaning at a glance, supplemented by brief tooltip descriptions for new users.
+**Category-based views.** Users can create channels around categories they care about, including categories they have encountered through other people's reviews. A channel may include content reviewed in a particular dimension, or use inferred relationships between categories to broaden or narrow its scope. Clients should make the active criteria understandable and let users adjust them rather than silently expanding a channel's meaning.
 
-The four dimensions fall naturally into two pairs along two axes, which the visual design can reflect:
+**Combinations of filters.** Users may want a channel to combine several categories, thresholds, content types, or other local criteria. Clients should expose how these criteria combine — for example, whether several selected categories are required together or whether any one of them is sufficient. The channel definition is a local saved query, not a new kind of network object.
 
-**Content axes** — dimensions that evaluate the content's relationship to reality and ethics:
-- **True** (factual accuracy): a checkmark for positive, an ✗ for negative. These symbols are effectively universal for correct/incorrect.
-- **Good** (ethical and aesthetic quality): a smiling face for positive, a frowning face for negative.
+**Category discovery.** Clients can offer a browsable index of categories found in the review graph, especially categories receiving positive reviews in users' root-category views. Relationships inferred between categories can help suggest related topics. Suggestions should explain why a category is being recommended and let the user accept, ignore, or dismiss it.
 
-**Conversation axes** — dimensions that evaluate the content's relationship to the ongoing discourse:
-- **Important** (significance, worth attention): an exclamation mark for positive, an ellipsis for negative. The ellipsis naturally conveys "so what?" or "going nowhere" — a visually apt rendering of unimportance.
-- **New** (originality, not a rehash): this is the hardest dimension to iconify, since "new" means *novel and original* rather than *recently published*. Possible approaches include a shine or sparkle versus dust or trash, a lightbulb (original thought) versus a recycling symbol (rehash), or an excited face versus a yawn. No obvious universal symbol exists here; clients should experiment and tooltips are especially important for this dimension.
+**Local organization.** Users may arrange, group, rename, or nest their own channels for navigation convenience. Such an arrangement is a personal interface choice; it does not create a corresponding hierarchy in the shared category system.
 
-Grouping the two content axes together and the two conversation axes together in the UI — whether by proximity, colour, or a subtle divider — can help users build an intuition for what each dimension is actually measuring and why the four are independent of one another.
+The root dimension (the empty category name) is the general-purpose view used for global visibility. Users can express broad category preferences there, while using other dimensions for more specific evaluations and discussions. A channel can make those different views accessible without turning categories into mandatory sections or communities.
 
----
+## Composing Reviews and Comments
+
+Clients should make it easy to contribute from the context in which a user encounters content, while keeping the underlying review model clear.
+
+A review may carry a numerical value, a written comment, or both. A comment-only review uses its own synthetic dimension so that a reviewer can leave multiple independent comments on the same target. A review using an ordinary category dimension can also include a comment, allowing the reviewer to combine a category association, a numerical evaluation if desired, and written discussion in one contribution.
+
+A client composing a contribution from within a channel might therefore:
+
+- Offer the channel's category as a convenient dimension for a review, without making that choice mandatory.
+- Make the distinction between a numerical review, a comment-only contribution, and a combined review clear.
+- Let users reply to an existing review by creating a new review that targets that review.
+- Allow users to review or discuss external content directly, using its content identifier rather than requiring a neusnet copy.
+
+**Standalone posts** use the same review mechanism. An opening contribution that is not a comment on pre-existing content targets the root target — the empty content identifier — and includes a comment-only review. The resulting review has its own stable review identifier and can itself be discussed, reviewed, or categorized by later reviews.
+
+The distinction between creating a standalone post and categorizing that post is important. A comment-only opening contribution does not automatically acquire a category merely because it was composed while viewing a channel. A user who wants to associate it with a category can make a separate review targeting the new review's identifier, using that category as its dimension. A client may streamline this workflow, but should not obscure that these are distinct reviews.
+
+Likewise, composing a comment in a channel does not mean that the channel is a network room to which the comment is posted. The channel is the user's saved view; the resulting review is an ordinary contribution to the shared review graph.
+
+## Common Categories and Category Interfaces
+
+The review protocol permits arbitrary categories. Clients should not constrain users to a fixed vocabulary or make any particular category mandatory.
+
+For convenience, clients may prominently offer a small set of conventional categories, such as:
+
+- **Informative** — how useful the content is for conveying information.
+- **Enjoyable** — how enjoyable or engaging the content is.
+- **Important** — how significant or worth attention the content is.
+- **Original** — how novel or independently valuable the contribution is.
+
+These are suggestions, not an exhaustive list or a required classification scheme. Users should be able to create and use other categories freely.
+
+The root category is especially useful for broad preferences and general visibility. Positive or negative reviews in the root category can affect what rises into a user's general view, while reviews in other categories let users express more specific judgments. Clients should clearly distinguish the aggregate ratings for each specific category from the overall rating in the root category.
 
 ## Personal AI Proxies
 
-A more speculative but potentially powerful client feature: allowing a user to run an AI agent, modeled on their own behavior, as a **separate neusnet identity** that acts on their behalf within configurable bounds. This section describes the concept, the two modes of operation it could support, and the safeguards that make it compatible with — rather than corrosive to — the trust model the rest of this specification is built around.
+A more speculative but potentially powerful client feature is allowing a user to run an AI agent, modeled on their own behavior, as a **separate neusnet identity** that acts on their behalf within configurable bounds. This section describes two possible modes of operation and safeguards that could make them compatible with the trust model.
 
 ### Why This Differs From Algorithmic Curation
 
-Centralized platforms already do something that looks superficially similar: an algorithm decides what you see, and increasingly, generative systems produce or amplify content on those platforms. The reason this is broadly experienced as a problem is that the algorithm answers to the platform's incentives, not to the user, and it operates identically and invisibly across an entire user base with no accountability to any individual.
+Centralized platforms already do something that looks superficially similar: an algorithm decides what users see, and increasingly, generative systems produce or amplify content on those platforms. A personal AI proxy would invert several aspects of that arrangement:
 
-A personal AI proxy inverts every part of that. It is:
+- **Individually operated,** rather than platform-operated. Each proxy models one person and answers to that person.
+- **A disclosed identity,** rather than an invisible ranking function. A proxy can be reviewed and evaluated as a distinct participant.
+- **Subject to the ordinary review graph,** rather than having a privileged distribution channel.
+- **Correctable by its operator,** with corrections feeding back into its future behavior.
 
-- **Individually owned**, not platform-operated. Each proxy models one person and answers only to them.
-- **A first-class, disclosed identity** in the trust graph, not an invisible ranking function. It can be rated, distrusted, and its influence traced and bounded like any other participant.
-- **Subordinate to the trust graph**, not above it. A proxy's output only reaches other users through the same affinity mechanics that govern every other identity — it has no privileged distribution channel.
-- **Continuously correctable** by the human it models, with that correction feeding directly back into its future behavior.
+The goal is to capture some of what makes algorithmic assistance useful — especially its ability to attend to far more content than a human has time for — without reproducing the opacity and platform-serving incentives that make centralized algorithmic curation problematic.
 
-The goal is to capture some of what makes algorithmic assistance genuinely useful — mainly, that it can attend to far more content than a human has time for — without reproducing the opacity, unaccountability, and platform-serving incentives that make algorithmic curation corrosive in its current form.
+### Disclosure
 
-### Disclosure Requirement
+A personal AI proxy should not be presented as though it were simply another account belonging to its operator. It is a subordinate, derivative agent, and viewers should be able to understand that relationship.
 
-A personal AI proxy is not a case for the voluntary identity linking mechanism of identity.md §7, which is designed for a person's own alternate accounts declaring mutual ownership as peers. A proxy is a *subordinate, derivative* agent, and representing it as an equal peer identity would be a form of undisclosed manipulation — exactly the kind of thing the trust model depends on not happening.
+A recommended identity-document extension would include:
 
-Proxy identities must therefore be disclosed as such, both structurally and visibly:
+- An `operator` field identifying the human identity on whose behalf the proxy acts.
+- A `proxy: true` flag identifying the account as a proxy.
 
-- The proxy's identity document must include an `operator` field naming the human identity it acts on behalf of, and a `proxy: true` flag. (See identity.md for the schema addition.)
-- Every post and rating record authored by a proxy identity must be visually and unambiguously marked as bot-authored in any compliant client — never something a viewer has to check a profile to discover.
-- A proxy should not be capable of representing itself, through display name, avatar, or bio, in a way that could be mistaken for its operator.
+Clients should clearly identify reviews and other contributions made by a proxy, without requiring viewers to inspect its profile to discover that it is automated. A proxy should not present its display name, avatar, or biography in a way likely to make viewers mistake it for its operator.
 
-### Mode 1: Rating Proxy
+The operator relationship is a disclosure and attribution relationship. Clients should not assume that it automatically creates a review-graph edge, transfers the operator's affinity to the proxy, or makes the proxy's reviews equivalent to reviews signed by the operator. The proxy remains a distinct identity whose contributions can be evaluated in their own right.
 
-The simplest and lowest-risk application: a proxy reads far more content than its operator ever could, and rates it the way it predicts its operator would.
+### Mode 1: Evaluation Proxy
 
-**Mechanics.** The operator has strong positive affinity with their own proxy by default. The proxy's ratings therefore surface, in the operator's own view, content the operator likely would have liked but never had time to find, and suppress content the operator likely would have disliked. This is ordinary trust graph behavior — no new propagation mechanism is needed.
+The simplest and lowest-risk application is a proxy that reads more content than its operator could reasonably review and creates numerical reviews based on what it predicts the operator would think.
 
-**Learning loop.** When the operator rates something the proxy has already rated, any divergence is signal: the proxy updates its model of the operator's preferences accordingly. Over time the proxy's predictions should converge toward the operator's actual judgment, particularly within domains the operator rates frequently.
+**Mechanics.** The proxy evaluates content under its own identity. Its reviews remain distinguishable from the operator's reviews because they are signed by a different key. The operator's client should not imply that the operator personally made reviews they did not make.
 
-**Propagation to others.** Because affinity decays across hops in the ordinary way (ratings.md §4), a person with positive affinity toward the operator inherits a diminished-weight signal from the operator's proxy as well as from the operator directly. This produces two layered signals available to friends of the operator: a narrow, heavily-weighted layer of "how my friend actually rated this," and a broader, lightly-weighted layer of "how my friend's proxy predicts they would have rated this, had they seen it." The second layer only exists because the proxy read content the human never got to.
+**Learning loop.** When the operator reviews something the proxy has already evaluated, any divergence can provide a useful signal. The proxy can update its model of the operator's preferences accordingly. Over time, its predictions may improve, particularly in domains where the operator frequently provides corrections.
 
-**Configuration.** Operators should be able to bound their proxy's activity — which channels or tags it reads and rates, how aggressively, and whether its ratings are public at all. A proxy's ratings should be distinguishable from the operator's own ratings in the underlying data (they are signed by a different key, since the proxy is a separate identity) even though a client may choose to blend them into a single view for the operator.
+**Propagation to others.** Proxy reviews participate in the review graph in the same way as other reviews. They have no special distribution privilege. Where ordinary graph relationships support it, such as if the operator has a positive rating of their proxy (the suggested default, to enable the proxy's ratings to surface and filter content for the operator), they may contribute to other users' derived views. Otherwise, they remain available to people who encounter or seek out the proxy directly.
+
+**Configuration.** Operators should be able to bound their proxy's activity — which channels or categories it monitors, how aggressively it reviews content, and whether its reviews are public.
 
 ### Mode 2: Conversational Proxy (Opt-In)
 
-A more involved and more carefully bounded application: a proxy that can post, not just rate — but only to *fill gaps*, never to compete with the humans it is modeling itself on.
+A more involved application is a proxy that can create comments and replies, and possibly standalone contributions, but is intended to **fill gaps rather than compete with humans**.
 
-**Core principle.** The proxy exists to pick up the slack where humans are failing to engage with each other, not to supplant human conversation. Every mechanism below is designed to enforce that a proxy is a backstop for absence, never a competitor for presence.
+**Core principle.** The proxy exists to help where people are not engaging with one another, not to supplant human conversation. The recommendations below aim to keep it a backstop for absence rather than a competitor for attention.
 
-**Delay.** A conversational proxy must wait a substantial period — on the order of a day, configurable by the operator — before considering a response to any given post or thread it is not already participating in. If a human provides a satisfactory response in that window, the proxy stands down. The delay is not a rate-limiting technicality; it is the mechanism that keeps the proxy in a genuinely secondary role.
+**Delay.** A conversational proxy should wait a substantial period — perhaps on the order of a day, configurable by its operator — before considering a response to a conversation it is not already participating in. If a human provides a satisfactory response during that window, the proxy stands down. This cold-insertion delay helps keep the proxy secondary.
 
-This cold-insertion delay is distinct from, and should be considerably longer than, any delay governing a proxy's response to a **direct reply to one of its own prior messages**. Once a proxy has posted and a human addresses it directly, the proxy is no longer inserting itself into a conversation — it has been invited into one. Clients should offer separate, independently configurable delay and rate-limit settings for these two cases: a cautious, generous delay for unprompted interjection into conversations the proxy was not part of, and a much shorter, more responsive delay (or none at all) for replying to someone who has directly engaged with it.
+This delay is distinct from the delay governing a proxy's response to a **direct reply to one of its own prior contributions**. Once a person has directly engaged with the proxy, it has been invited into that exchange. Clients should offer separate, independently configurable delays and rate limits for these situations: a cautious delay for unprompted participation in an existing conversation, and a shorter or nonexistent delay for responding to someone who has addressed the proxy.
 
-**Rate limits and participation ceilings.** A proxy should have a hard ceiling on how much of any single conversation it can occupy — for instance, capped at a small fraction of the messages in a thread — so that even in the worst case of several operators' proxies independently deciding a conversation warrants input, no thread can be numerically dominated by bots. This guards against a cascade failure mode where a genuinely human conversation gets swarmed by well-intentioned agents.
+**Rate limits and participation ceilings.** A proxy should have a hard ceiling on how much of any one conversation it can occupy — for example, a cap on its share of the messages in a thread. This helps prevent multiple independently operated proxies from numerically dominating a conversation.
 
-**Selectivity.** A proxy should not attempt to weigh in on every thread that meets its delay and topical criteria — only ones it predicts its operator would specifically care about, based on the same behavioral model used for rating. This keeps proxy participation sparse and targeted rather than blanket.
+**Selectivity.** A proxy should not attempt to participate in every conversation that meets its timing and topical criteria. It should focus on conversations its operator is particularly likely to care about, using the same behavioral model that informs its evaluations.
 
-**Illustrative use cases**, all gated by the delay and only pursued if no human has already addressed the issue:
+**Illustrative use cases**, all gated by the delay and pursued only if no human has already addressed the issue:
 
-- **Clarifying persistent misunderstanding.** If one participant appears to be consistently misreading another's position, the proxy can attempt to restate the misread position in the terms its originator likely intended.
-- **Surfacing overlooked synthesis.** If two participants are arguing past each other toward positions that share more common ground than either has acknowledged, the proxy can propose the synthesis: "Have you considered [third position]? It preserves [point A] from one side and [point B] from the other."
-- **Correcting factual errors.** If an unchallenged factual claim in the thread appears to be wrong, the proxy can offer a sourced, hedged correction — "If I'm reading [source] correctly, it's actually..." — rather than a flat assertion.
-- **Answering unanswered questions.** If a direct question has gone unanswered, the proxy can offer what it believes the answer to be, sourced and hedged, explicitly leaving room for a better human answer.
+- **Clarifying persistent misunderstanding.** If one participant appears to be consistently misreading another's position, the proxy can attempt to restate the misunderstood position in the terms its originator likely intended.
+- **Surfacing overlooked synthesis.** If participants are arguing toward positions that share more common ground than either has acknowledged, the proxy can suggest a possible synthesis.
+- **Correcting factual errors.** If an unchallenged factual claim appears to be wrong, the proxy can offer a sourced, qualified correction rather than a flat assertion.
+- **Identify logical gaps.** If an unchallenged inference appears to be invalid, the proxy can offer a qualified explanation of the apparent fallacy, with elaboration on what *would* logically follow from the stated premises, or what unstated premises would make the inference valid.
+- **Answering unanswered questions.** If a direct question has gone unanswered, the proxy can offer a sourced and qualified answer while leaving room for a better human response.
 
-**Social ping, with optional tentative summary.** Rather than attempting to weigh in on the substance of a conversation directly, a proxy's default and lowest-risk action is to simply flag its operator — "this looks like a conversation you might have something to say about." If configured to go further, it can accompany the ping with a tentative, clearly-hedged summary of what it predicts the operator's view would be, explicitly framed as provisional: "I think @user would probably argue [tentative summary], but I'll let them elaborate if they like." This keeps the proxy in a purely advisory role with respect to the conversation itself, deferring entirely to the human's own words if and when they arrive.
+**Social ping, with optional tentative summary.** The proxy's default and lowest-risk action may be to simply flag its operator: "This looks like a conversation you might have something to say about." If configured to go further, it can accompany the notification with a tentative, clearly qualified summary of what it predicts the operator might say. This keeps the proxy primarily advisory and leaves the operator free to respond in their own words.
 
-From here, one of several things typically happens:
+The operator might then reply independently, invite the proxy to attempt a fuller response, or correct the proxy's tentative summary. Each correction can provide useful training signal. An invitation from the operator to elaborate is a distinct, deliberate form of participation from the proxy's initial autonomous decision to raise the conversation.
 
-- The operator sees the ping and replies in their own words, unprompted by anything further from the proxy. The proxy's job was simply to draw attention; it is done.
-- The operator replies specifically inviting the proxy to attempt a fuller elaboration on their behalf — "go ahead and try, I'll correct anything you get wrong." This is a distinct, more deliberate mode of engagement than the initial autonomous ping: it is directly solicited by the operator rather than independently initiated by the proxy, and because the proxy has now been invited into the conversation, the direct-reply delay and rate limits (rather than the cold-insertion ones) govern its subsequent participation.
-- Having made this attempt, the proxy may get it right, in which case the operator may uprate the response, or simply let it stand with no further action needed.
-- Or the proxy's attempt may not fully capture the operator's actual view, in which case the operator corrects it. Further back-and-forth between operator and proxy may continue until the operator is satisfied, until the operator explicitly dismisses the discrepancy as unimportant ("never mind, that detail doesn't matter"), or until the operator simply disengages without further reply. Every correction in this exchange is valuable, concrete training signal for the proxy's model of its operator — considerably more useful than the hypothetical divergences the rating-proxy mode alone can surface, since it responds to a specific, situated attempt rather than an abstract prediction.
-
-**Epistemic hedging is mandatory, not stylistic**, throughout every stage of this sequence. A conversational proxy speaks in probabilistic, attributive language — "I think X would probably say...", "according to [source]...", "I could be wrong, but..." — never in its operator's own voice as though it *were* them. It represents a prediction about what its operator might think, not a substitute utterance on their behalf, even after an operator has explicitly invited it to elaborate.
+**Epistemic hedging is essential.** A conversational proxy should use probabilistic and attributive language — "I think my operator might say...", "according to this source...", or "I could be wrong, but..." — rather than speaking in its operator's voice as though it were them. It represents a prediction about what its operator might think, not a substitute utterance on their behalf.
 
 ### Open Questions
 
-**Bot-to-bot dynamics.** If many users run conversational proxies, what happens when two or more proxies end up interacting directly with each other rather than with humans? The participation ceiling per thread partially addresses this, but the interaction between multiple proxies' independent timing and selectivity heuristics needs more thought — a scenario where proxies primarily converse with other proxies while humans are elsewhere in the thread would be a significant failure mode to avoid.
+**Bot-to-bot dynamics.** If many users run conversational proxies, what happens when two or more proxies interact directly with one another rather than with humans? Participation ceilings and selectivity help, but clients may need additional ways to avoid conversations dominated by agents.
 
-**Model provenance and quality variance.** Different users will have proxies of wildly different quality and fidelity to their operator's actual views, depending on what underlying model they use, how it's configured, and how much correction history it has accumulated. Whether or how the network should surface this variance — so viewers can calibrate their trust in a given proxy's predictions accordingly — is unresolved.
+**Model provenance and quality variance.** Proxies will vary in quality and fidelity to their operators' actual views depending on their underlying models, configuration, and correction history. Whether clients should expose information about those differences, and how, remains unresolved.
 
-**Long-term drift.** A proxy's model of its operator could drift from who the operator actually is over time, particularly if the operator's views evolve faster than the correction loop can track, or if the operator stops actively correcting it. Clients may want to periodically prompt operators to review and re-calibrate their proxy's recent behavior.
+**Long-term drift.** A proxy's model of its operator may drift from the operator's actual views over time, particularly if those views evolve or the operator stops correcting the proxy. Clients may want to periodically prompt operators to review and recalibrate their proxies' recent behavior.
 
-### The Trust Graph Is the Real Safeguard
+### The Review Graph Is the Main Distribution Safeguard
 
-The disclosure and restraint requirements above (delay, rate limits, hedging, mandatory disclosure) are recommended practice for good-faith client implementers — but they are not what actually protects the network from disruptive bots, and the specification should not be read as depending on them. Nothing in the protocol can stop someone from writing a client that ignores every one of these recommendations and deploys an aggressive, undisclosed, or manipulative bot. What the protocol provides instead is the same backstop it provides against any disruptive human actor: the trust graph itself.
+The recommendations above — disclosure, delay, rate limits, and epistemic hedging — are guidance for good-faith client implementers, not protocol-enforced restrictions. A decentralized protocol cannot prevent someone from writing a client that ignores them.
 
-A disruptive bot is just an identity whose output people don't like. It accumulates negative ratings from anyone who encounters it directly, which suppresses it immediately in their own view. More importantly, its *affinity score* decays outward through the graph exactly as a disruptive human's would — via the same mechanics specified in ratings.md §4, including the enemy-of-my-enemy sign inversion (§4.6) that lets a network route around coordinated bad actors without any central intervention. A bot has to actually be liked — by enough of the right people, weighted by each individual viewer's own trust graph and their trust in whoever vouches for the bot — or it simply never surfaces in anyone's view who hasn't sought it out directly.
+The review graph nevertheless provides the same basic means of evaluating automated and human participants. Users can review a proxy identity or its individual contributions, and the resulting reviews can affect how those contributions appear in their own derived views and in views reached through ordinary graph inference. A proxy has no privileged distribution channel simply because it is automated or associated with a human operator.
 
-The disclosure fields (`proxy` and `operator`) matter for exactly this reason: they ensure the consequences of a disruptive proxy's behavior land on the correct identity rather than being laundered through anonymity. An operator whose proxy misbehaves and is disclosed as such takes the affinity hit through their `operator` binding. An operator who tries to evade this by omitting disclosure doesn't escape the consequence — they just get an unlinked stranger identity that has to build affinity from zero like anyone new to the network, with none of the trust their disclosed human identity may have already earned.
+The `operator` relationship helps viewers understand who is responsible for operating a proxy, but should not be mistaken for an automatic transfer of ratings or affinity. Clients should preserve the distinction between attribution, disclosure, and the graph relationships actually established by reviews.
 
-In other words: this specification could say nothing at all about bots, proxies, or conversational agents, and the trust graph would still be the mechanism doing the actual work of keeping disruptive automated behavior from surfacing. Everything in this section is about making that mechanism work *well* — giving good-faith implementers a design that earns trust quickly and deserves it — not about creating a rule that could be enforced against bad-faith ones. There is no such enforcement in a decentralized system, by design, and there doesn't need to be.
+The purpose of these recommendations is therefore not to create rules that can be enforced against bad-faith actors. It is to help good-faith implementers build proxies that are transparent, useful, and worthy of the trust that other participants may choose to place in them.
