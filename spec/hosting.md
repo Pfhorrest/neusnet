@@ -1,20 +1,20 @@
-# neusnet Specification Layer 4: Content Hosting and Distribution
+# Neusnet Specification: Content Hosting and Distribution
 
 *Working draft — design phase*
 
-This document specifies how neusnet content — post metadata files, content payloads, rating collections, and identity documents — is hosted, retrieved, and distributed across the network. It is a companion to [ratings.md](ratings.md), [metadata.md](metadata.md), [identity.md](identity.md), [README.md](../README.md), and [client-recommendations.md](client-recommendations.md) (client implementation recommendations).
+This document specifies how Neusnet content — post metadata files, content payloads, rating collections, and identity documents — is hosted, retrieved, and distributed across the network. It is a companion to [ratings.md](ratings.md), [metadata.md](metadata.md), [identity.md](identity.md), [README.md](../README.md), and [client-recommendations.md](client-recommendations.md) (client implementation recommendations).
 
 ---
 
 ## 1. Design Principles
 
-**No single hosting substrate is required.** neusnet content can be hosted on [IPFS](https://ipfs.tech), [BitTorrent](https://www.bittorrent.org), conventional web servers, or any other addressable storage system. The metadata format (Layer 2) abstracts over hosting by expressing content references as URIs, allowing any substrate to serve as the backing store.
+**No single hosting substrate is required.** Neusnet content can be hosted on [IPFS](https://ipfs.tech), [BitTorrent](https://www.bittorrent.org), conventional web servers, or any other addressable storage system. The metadata format abstracts over hosting by expressing content references as URIs, allowing any substrate to serve as the backing store.
 
 **Immutability is strongly preferred for content payloads.** Content-addressed storage — where the identifier is derived from the content itself — provides integrity guarantees that server-hosted content cannot. Clients should prefer immutable references (IPFS CIDs, BitTorrent info hashes) and treat mutable references (HTTPS URLs, IPNS names used as content URIs) with appropriate caution.
 
 **Distribution is a social act.** Content propagates through the network because peers who care about it pin and re-serve it. There is no central CDN, no mandatory infrastructure. A post's availability depends on whether people find it worth preserving — which aligns naturally with the trust graph: content that scores well in your trust graph is content your client helps keep available.
 
-**Interoperability over replacement.** neusnet does not require participants to abandon existing platforms. The hosting layer is designed to overlay on [Fediverse](https://fediverse.info), [RSS](https://www.rssboard.org/rss-specification), [Matrix](https://matrix.org), [XMPP](https://xmpp.org), and other protocols as content sources and distribution channels, meeting users where they already are.
+**Interoperability over replacement.** Neusnet does not require participants to abandon existing platforms. The hosting layer is designed to overlay on [Fediverse](https://fediverse.info), [RSS](https://www.rssboard.org/rss-specification), [Matrix](https://matrix.org), [XMPP](https://xmpp.org), and other protocols as content sources and distribution channels, meeting users where they already are.
 
 ---
 
@@ -30,7 +30,7 @@ Hosting substrates fall into four categories based on their role and properties:
 | **Syndication formats** | [RSS](https://www.rssboard.org/rss-specification), [Atom](https://datatracker.ietf.org/doc/html/rfc4287) | Lightweight content source and publishing |
 | **Plain HTTP** | Any web server | Fallback; always supported |
 
-These categories are not mutually exclusive — a single neusnet deployment may use several substrates simultaneously, and a given piece of content may be reachable via multiple substrate types.
+These categories are not mutually exclusive — a single Neusnet deployment may use several substrates simultaneously, and a given piece of content may be reachable via multiple substrate types.
 
 ---
 
@@ -38,7 +38,7 @@ These categories are not mutually exclusive — a single neusnet deployment may 
 
 ### 3.1 IPFS
 
-**IPFS (InterPlanetary File System)** is the preferred hosting substrate for native neusnet content. Its central feature is content addressing: every file is identified by a CID (Content Identifier), a cryptographic hash of the file's contents. This means:
+**IPFS (InterPlanetary File System)** is the preferred hosting substrate for native Neusnet content. Its central feature is content addressing: every file is identified by a CID (Content Identifier), a cryptographic hash of the file's contents. This means:
 
 - The identifier guarantees integrity — a file retrieved at a given CID is provably the file the author published.
 - The identifier is location-independent — any peer who has the file can serve it.
@@ -51,7 +51,7 @@ These categories are not mutually exclusive — a single neusnet deployment may 
 - Rating collections (periodically snapshotted as CIDs for caching)
 - Key rotation declarations
 
-**IPNS** (InterPlanetary Name System) provides mutable pointers over IPFS. An IPNS name is derived from a keypair and can be updated by the key holder to point to a new CID. The derivation formula for native neusnet identities is specified in identity.md §5.3. IPNS names serve as stable identifiers for:
+**IPNS** (InterPlanetary Name System) provides mutable pointers over IPFS. An IPNS name is derived from a keypair and can be updated by the key holder to point to a new CID. The derivation formula for native Neusnet identities is specified in identity.md §5.3. IPNS names serve as stable identifiers for:
 - Post identity (`id` field in metadata files) — pointing to the current version's CID
 - User identity documents — pointing to the current version's CID
 
@@ -103,27 +103,27 @@ The client's pinning set also serves as its **endorsement list** for gossip: con
 
 **ActivityPub** is the W3C-standardized protocol underlying the Fediverse — [Mastodon](https://joinmastodon.org), [Pixelfed](https://pixelfed.org), [PeerTube](https://joinpeertube.org), [Misskey](https://misskey-hub.net), [Lemmy](https://join-lemmy.org), and many others. It defines how actors (users) publish activities (posts, likes, follows) and how servers federate those activities to followers across instances.
 
-ActivityPub integration allows neusnet to participate in the largest existing decentralized social ecosystem without requiring Fediverse users to adopt neusnet natively.
+ActivityPub integration allows Neusnet to participate in the largest existing decentralized social ecosystem without requiring Fediverse users to adopt Neusnet natively.
 
 **Reading from the Fediverse:**
-A neusnet client can subscribe to ActivityPub actors and ingest their posts as neusnet content, treating each post's canonical URL as its stable identifier. The neusnet trust graph then provides curation over the Fediverse feed in place of each instance's own algorithm. From the user's perspective, they see their Fediverse timeline filtered and ranked by their personal trust graph rather than by chronology or instance-level moderation.
+A Neusnet client can subscribe to ActivityPub actors and ingest their posts as Neusnet content, treating each post's canonical URL as its stable identifier. The Neusnet trust graph then provides curation over the Fediverse feed in place of each instance's own algorithm. From the user's perspective, they see their Fediverse timeline filtered and ranked by their personal trust graph rather than by chronology or instance-level moderation.
 
 **Publishing to the Fediverse:**
-When a user publishes a native neusnet post, their client can simultaneously publish it as an ActivityPub `Note` or `Article` activity to a Fediverse actor they control. This cross-posts the content to the Fediverse, making it discoverable to users who have not adopted neusnet. The ActivityPub post's URL becomes an additional content reference in the neusnet metadata file.
+When a user publishes a native Neusnet post, their client can simultaneously publish it as an ActivityPub `Note` or `Article` activity to a Fediverse actor they control. This cross-posts the content to the Fediverse, making it discoverable to users who have not adopted Neusnet. The ActivityPub post's URL becomes an additional content reference in the Neusnet metadata file.
 
 **Bridging identity:**
-A Fediverse actor URL (e.g. `https://mastodon.social/@user`) or [AT Protocol](https://atproto.com) DID may serve as the stable identifier for a neusnet user who has not established a native neusnet keypair identity. Ratings given to content published under that identifier accumulate against it in the trust graph.
+A Fediverse actor URL (e.g. `https://mastodon.social/@user`) or [AT Protocol](https://atproto.com) DID may serve as the stable identifier for a Neusnet user who has not established a native Neusnet keypair identity. Ratings given to content published under that identifier accumulate against it in the trust graph.
 
 **AT Protocol / Bluesky:**
-[Bluesky](https://bsky.social) is built on AT Protocol, which has its own federation model distinct from ActivityPub. AT Protocol's feed generator feature allows third-party algorithms to rank and filter content; a neusnet trust graph exposed as an AT Protocol feed generator would let Bluesky users benefit from personal trust-graph curation without leaving the platform. AT Protocol DIDs are explicitly supported as neusnet user identifiers (see identity.md §2.1).
+[Bluesky](https://bsky.social) is built on AT Protocol, which has its own federation model distinct from ActivityPub. AT Protocol's feed generator feature allows third-party algorithms to rank and filter content; a Neusnet trust graph exposed as an AT Protocol feed generator would let Bluesky users benefit from personal trust-graph curation without leaving the platform. AT Protocol DIDs are explicitly supported as Neusnet user identifiers (see identity.md §2.1).
 
 ### 4.2 NNTP and Usenet
 
-**NNTP (Network News Transfer Protocol)** is the protocol that powered classic Usenet — the distributed discussion network that directly inspired neusnet. While Usenet as a public discussion medium has largely faded, NNTP remains operational and the protocol is well-specified.
+**NNTP (Network News Transfer Protocol)** is the protocol that powered classic Usenet — the distributed discussion network that directly inspired Neusnet. While Usenet as a public discussion medium has largely faded, NNTP remains operational and the protocol is well-specified.
 
-Mapping neusnet concepts onto NNTP is instructive:
+Mapping Neusnet concepts onto NNTP is instructive:
 
-| NNTP concept | neusnet equivalent |
+| NNTP concept | Neusnet equivalent |
 |-------------|-------------------|
 | Newsgroup | Tag |
 | Article | Post |
@@ -134,9 +134,9 @@ Mapping neusnet concepts onto NNTP is instructive:
 | Server peering | Peer gossip |
 | Killfile | Visibility threshold + negative affinity |
 
-The trust graph and ratings layer had no equivalent in NNTP — this is precisely what neusnet adds. But the post model, threading model, and distributed hosting model map cleanly. It is worth noting that neusnet's architecture could have been implemented as an extension to NNTP in the 1990s: rating records and trust graph computation would have been a natural addition to the killfile concept that Usenet readers already supported. The technical foundation was there; what was missing was the formalization of trust-propagation that neusnet specifies.
+The trust graph and ratings layer had no equivalent in NNTP — this is precisely what Neusnet adds. But the post model, threading model, and distributed hosting model map cleanly. It is worth noting that Neusnet's architecture could have been implemented as an extension to NNTP in the 1990s: rating records and trust graph computation would have been a natural addition to the killfile concept that Usenet readers already supported. The technical foundation was there; what was missing was the formalization of trust-propagation that Neusnet specifies.
 
-NNTP interoperability today is a niche use case but is technically straightforward: a bridge service could expose a neusnet tag as an NNTP newsgroup, translating posts to articles and vice versa, with ratings expressed as conventional Usenet scoring headers. This is noted here for completeness and historical resonance rather than as a priority implementation target.
+NNTP interoperability today is a niche use case but is technically straightforward: a bridge service could expose a Neusnet tag as an NNTP newsgroup, translating posts to articles and vice versa, with ratings expressed as conventional Usenet scoring headers. This is noted here for completeness and historical resonance rather than as a priority implementation target.
 
 ---
 
@@ -144,19 +144,19 @@ NNTP interoperability today is a niche use case but is technically straightforwa
 
 ### 5.1 Matrix
 
-**Matrix** is a decentralized, federated protocol for real-time communication, with room state replicated across homeservers. Unlike ActivityPub (which is primarily a content publishing protocol), Matrix is designed for message transport and synchronization, making it well-suited as a **gossip and distribution substrate** for neusnet metadata.
+**Matrix** is a decentralized, federated protocol for real-time communication, with room state replicated across homeservers. Unlike ActivityPub (which is primarily a content publishing protocol), Matrix is designed for message transport and synchronization, making it well-suited as a **gossip and distribution substrate** for Neusnet metadata.
 
-Rating records, post metadata files, and identity documents are all small structured JSON objects — exactly the kind of data Matrix rooms handle efficiently. A neusnet deployment could use a Matrix room as a gossip channel: clients join the room and publish rating records and metadata file references there, while other clients monitor the room for new content from peers they trust.
+Rating records, post metadata files, and identity documents are all small structured JSON objects — exactly the kind of data Matrix rooms handle efficiently. A Neusnet deployment could use a Matrix room as a gossip channel: clients join the room and publish rating records and metadata file references there, while other clients monitor the room for new content from peers they trust.
 
 This is not a replacement for IPFS-based hosting — the actual content payloads still need to be retrievable at their URIs — but Matrix provides a reliable, ordered, decentralized message bus for the notification layer: "here is a new post / rating / identity update you might care about."
 
-Matrix's access control model (room membership, power levels) could also support moderated community spaces within the neusnet ecosystem, complementing the protocol-level trust graph with community-level governance where desired.
+Matrix's access control model (room membership, power levels) could also support moderated community spaces within the Neusnet ecosystem, complementing the protocol-level trust graph with community-level governance where desired.
 
 ### 5.2 XMPP
 
-**XMPP (Extensible Messaging and Presence Protocol)** is the older federated messaging protocol, still widely deployed. Its publish-subscribe extension (XEP-0060, PubSub) provides a mechanism for broadcasting structured data to subscribers — semantically similar to what Matrix rooms offer for neusnet's gossip use case.
+**XMPP (Extensible Messaging and Presence Protocol)** is the older federated messaging protocol, still widely deployed. Its publish-subscribe extension (XEP-0060, PubSub) provides a mechanism for broadcasting structured data to subscribers — semantically similar to what Matrix rooms offer for Neusnet's gossip use case.
 
-XMPP PubSub nodes could serve as gossip channels for rating records and metadata file references, with neusnet clients subscribing to nodes maintained by users they follow. This is a viable alternative to Matrix for deployments that prefer XMPP infrastructure, though Matrix is the more actively developed ecosystem for new decentralized applications.
+XMPP PubSub nodes could serve as gossip channels for rating records and metadata file references, with Neusnet clients subscribing to nodes maintained by users they follow. This is a viable alternative to Matrix for deployments that prefer XMPP infrastructure, though Matrix is the more actively developed ecosystem for new decentralized applications.
 
 ---
 
@@ -164,9 +164,9 @@ XMPP PubSub nodes could serve as gossip channels for rating records and metadata
 
 ### 6.1 RSS and Atom
 
-**RSS** (Really Simple Syndication) and its successor **Atom** are pull-based XML feed formats that describe a sequence of items, each with a title, link, summary, and publication date. Their structure maps closely onto neusnet post metadata:
+**RSS** (Really Simple Syndication) and its successor **Atom** are pull-based XML feed formats that describe a sequence of items, each with a title, link, summary, and publication date. Their structure maps closely onto Neusnet post metadata:
 
-| RSS/Atom field | neusnet equivalent |
+| RSS/Atom field | Neusnet equivalent |
 |---------------|-------------------|
 | `<link>` or `<id>` | `id` (stable identifier) |
 | `<author>` | `author` |
@@ -177,18 +177,18 @@ XMPP PubSub nodes could serve as gossip channels for rating records and metadata
 | `<content>` or `<enclosure>` | `content` references |
 
 **Reading RSS/Atom as a content source:**
-A neusnet client can subscribe to any RSS or Atom feed and ingest its items as neusnet posts, using each item's `<link>` or `<id>` as the stable identifier. The neusnet trust graph then provides curation over the feed. This is the lowest-friction path for bringing conventional web publishing (blogs, news sites, podcasts) into the neusnet ecosystem — no changes required on the publisher's side.
+A Neusnet client can subscribe to any RSS or Atom feed and ingest its items as Neusnet posts, using each item's `<link>` or `<id>` as the stable identifier. The Neusnet trust graph then provides curation over the feed. This is the lowest-friction path for bringing conventional web publishing (blogs, news sites, podcasts) into the Neusnet ecosystem — no changes required on the publisher's side.
 
-**Publishing neusnet content as RSS/Atom:**
-A neusnet client or hosting service can expose a user's posts as a standard RSS or Atom feed, making them consumable by conventional feed readers with no neusnet software required. This provides a compatibility bridge for users who prefer traditional RSS readers while still participating in the neusnet graph.
+**Publishing Neusnet content as RSS/Atom:**
+A Neusnet client or hosting service can expose a user's posts as a standard RSS or Atom feed, making them consumable by conventional feed readers with no Neusnet software required. This provides a compatibility bridge for users who prefer traditional RSS readers while still participating in the Neusnet graph.
 
-The simplicity of this integration — RSS subscribers require no neusnet software, neusnet clients require no RSS-specific configuration beyond a feed URL — makes it one of the most immediately practical interoperability paths.
+The simplicity of this integration — RSS subscribers require no Neusnet software, Neusnet clients require no RSS-specific configuration beyond a feed URL — makes it one of the most immediately practical interoperability paths.
 
 ---
 
 ## 7. Plain HTTP
 
-Any content hosted at a stable HTTPS URL is a valid neusnet content reference. Plain HTTP hosting is the most widely available and easiest to set up, and is fully supported as a content substrate, with the explicit caveat that it provides none of the resilience or integrity guarantees of content-addressed storage.
+Any content hosted at a stable HTTPS URL is a valid Neusnet content reference. Plain HTTP hosting is the most widely available and easiest to set up, and is fully supported as a content substrate, with the explicit caveat that it provides none of the resilience or integrity guarantees of content-addressed storage.
 
 A post whose only content reference is an HTTPS URL depends entirely on that server remaining available and serving the same content. Clients should:
 - Warn users when a post's only content references are mutable URIs (HTTPS, IPNS content pointers)
@@ -201,7 +201,7 @@ Plain HTTP hosting is appropriate for early experimentation, for bridging extern
 
 ## 8. Content Discovery and Gossip
 
-Knowing a post exists is a prerequisite to retrieving it. neusnet uses several complementary mechanisms for content discovery:
+Knowing a post exists is a prerequisite to retrieving it. Neusnet uses several complementary mechanisms for content discovery:
 
 **Rating collection gossip:** Each user's rating collection includes a `cached` section containing rating records from their peers (see ratings.md §7). Clients retrieve a peer's rating collection and discover content that peer has rated — new post identifiers propagate through the network as rating activity spreads.
 
@@ -209,13 +209,13 @@ Knowing a post exists is a prerequisite to retrieving it. neusnet uses several c
 
 **Endorsement list:** A client's pinning set (Section 3.3) doubles as an endorsement list: the set of post metadata version identifiers a client has pinned is a machine-readable expression of what content it found worth preserving. Peers may request this list as a discovery feed — "what has this peer been pinning lately?" The format is specified in Section 8.1.
 
-**Platform feeds:** For content sourced from Fediverse, RSS, or other external platforms, the platform's own feed mechanism serves as the discovery layer. The neusnet client subscribes to feeds of interest and ingests new items as they appear.
+**Platform feeds:** For content sourced from Fediverse, RSS, or other external platforms, the platform's own feed mechanism serves as the discovery layer. The Neusnet client subscribes to feeds of interest and ingests new items as they appear.
 
 **Matrix / XMPP gossip rooms:** Peers participating in shared Matrix rooms or XMPP PubSub nodes receive real-time notifications of new posts and ratings from others in the room, complementing the pull-based rating collection gossip with a push-based notification channel.
 
 ### 8.1 Endorsement List Format
 
-A client's pinning set is published as a signed **endorsement list** — a neusnet JSON object that peers may retrieve to discover what content a user has found worth preserving. It serves as both a content discovery feed ("what has this peer been pinning lately?") and a verifiable record of endorsement.
+A client's pinning set is published as a signed **endorsement list** — a Neusnet JSON object that peers may retrieve to discover what content a user has found worth preserving. It serves as both a content discovery feed ("what has this peer been pinning lately?") and a verifiable record of endorsement.
 
 ```json
 {
@@ -265,6 +265,6 @@ Peers should import endorsement lists from users with positive effective affinit
 
 ## 9. Open Questions
 
-**9.1 ActivityPub bridge specification.** The ActivityPub integration described in Section 4.1 is described at a high level. A concrete bridge specification — mapping ActivityPub activity types to neusnet metadata fields and vice versa, handling identity binding between ActivityPub actors and neusnet user identifiers, and specifying how ratings translate to ActivityPub likes or reactions — would be needed before implementation. This is complex enough to warrant its own future document.
+**9.1 ActivityPub bridge specification.** The ActivityPub integration described in Section 4.1 is described at a high level. A concrete bridge specification — mapping ActivityPub activity types to Neusnet metadata fields and vice versa, handling identity binding between ActivityPub actors and Neusnet user identifiers, and specifying how ratings translate to ActivityPub likes or reactions — would be needed before implementation. This is complex enough to warrant its own future document.
 
 **9.2 Matrix room conventions.** If Matrix is used as a gossip substrate (Section 5.1), conventions for room structure, event types, and access control need to be specified. The recommended direction is that gossip rooms should be invite-only, with membership seeded from the local user's positive-affinity peer set — joining a gossip room with a peer is itself an expression of trust, and open rooms would be vulnerable to spam and Sybil flooding. Each client would maintain one gossip room per proximal peer cluster rather than one global room. The mapping between trust graph topology and room membership structure needs fuller specification before implementation.

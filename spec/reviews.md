@@ -1,8 +1,8 @@
-# neusnet Specification Layer 1: Review Protocol
+# Neusnet Specification: Review Protocol
 
 *Working draft — design phase*
 
-This document specifies the neusnet review and trust graph protocol. It is a companion to [README.md](../README.md) (overview and motivation), [identity.md](identity.md) (Identity), [hosting.md](hosting.md) (Content Hosting and Distribution), and [client-recommendations.md](client-recommendations.md) (client implementation recommendations).
+This document specifies the Neusnet review and trust graph protocol. It is a companion to [README.md](../README.md) (overview and motivation), [identity.md](identity.md) (Identity), [hosting.md](hosting.md) (Content Hosting and Distribution), and [client-recommendations.md](client-recommendations.md) (client implementation recommendations).
 
 Where the README describes *what* and *why*, this document describes *how*.
 
@@ -12,10 +12,10 @@ Where the README describes *what* and *why*, this document describes *how*.
 
 ### 1.1 Entities and Categories
 
-The neusnet graph contains three kinds of entities:
+The Neusnet graph contains three kinds of entities:
 
 - **Users** — identified by stable user identifiers (see `identity.md`).
-- **Content** — anything identifiable that can be reviewed, including webpages, platform posts, media, and neusnet reviews themselves.
+- **Content** — anything identifiable that can be reviewed, including webpages, platform posts, media, and Neusnet reviews themselves.
 - **Categories** — identified by normalized category names (see Section 6).
 
 These are all ordinary graph entities. No entity type has special ownership, authority, or taxonomy privileges.
@@ -34,7 +34,7 @@ A numerical rating serves both **categorization** (describing what a target is, 
 
 These are not separate protocol operations. Only context and presentation differentiate between a client treating a review as categorical, evaluative, or conversational.
 
-A review may target any identifiable content, including another neusnet review. This means the same protocol object serves as a rating, recommendation, descriptive link submission, standalone post, or reply in a discussion.
+A review may target any identifiable content, including another Neusnet review. This means the same protocol object serves as a rating, recommendation, descriptive link submission, standalone post, or reply in a discussion.
 
 A category is itself an entity and may be reviewed in another category. This allows users to express relationships between categories using the same mechanism used to categorize and evaluate content and users. Categories may be associated with multiple other categories, and those associations may be positive, negative, or neutral.
 
@@ -139,8 +139,8 @@ A review record is a signed data structure representing one user's current or hi
 
 **`target_type`** — identifies the target as one of the following:
 
-- `"content"` — any identifiable content, including external webpages, platform-native posts, and neusnet reviews.
-- `"user"` — a neusnet user identity.
+- `"content"` — any identifiable content, including external webpages, platform-native posts, and Neusnet reviews.
+- `"user"` — a Neusnet user identity.
 - `"category"` — a category, including the root category.
   
 The root target is represented by `target_type: "content"` and `target: ""`. It is the only content target represented by the empty string.

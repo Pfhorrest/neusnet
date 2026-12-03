@@ -1,8 +1,8 @@
-# neusnet Client Implementation Recommendations
+# Neusnet Client Implementation Recommendations
 
 *Working draft — design phase*
 
-This document collects recommended, non-mandatory client behaviors and interface patterns for neusnet implementations. None of what follows is a protocol requirement: implementations may differ or omit these features without breaking interoperability. It is a companion to [README.md](README.md) (overview and motivation), [spec/reviews.md](spec/reviews.md) (Layer 1: Review Protocol), [spec/identity.md](spec/identity.md) (Layer 2: Identity), and [spec/hosting.md](spec/hosting.md) (Layer 3: Content Hosting and Distribution).
+This document collects recommended, non-mandatory client behaviors and interface patterns for neusnet implementations. None of what follows is a protocol requirement: implementations may differ or omit these features without breaking interoperability. It is a companion to [README.md](README.md) (overview and motivation), [spec/reviews.md](spec/reviews.md) (Review Protocol), [spec/identity.md](spec/identity.md) (Identity), and [spec/hosting.md](spec/hosting.md) (Content Hosting and Distribution).
 
 ---
 

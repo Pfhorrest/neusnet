@@ -1,16 +1,16 @@
-# neusnet Specification Layer 3: Identity
+# Neusnet Specification: Identity
 
 *Working draft — design phase*
 
-This document specifies the neusnet identity model: how users are identified, how their signatures are verified, and how identity persists, rotates, and optionally presents itself to other users. It is a companion to [README.md](../README.md) (overview and motivation), [ratings.md](ratings.md) (Layer 1: Rating Protocol), [metadata.md](metadata.md) (Layer 2: Content Metadata), [hosting.md](hosting.md) (Layer 4: Content Hosting and Distribution), and [client-recommendations.md](client-recommendations.md) (client implementation recommendations).
+This document specifies the Neusnet identity model: how users are identified, how their signatures are verified, and how identity persists, rotates, and optionally presents itself to other users. It is a companion to [README.md](../README.md) (overview and motivation), [ratings.md](ratings.md) (Rating Protocol), [metadata.md](metadata.md) (Content Metadata), [hosting.md](hosting.md) (Content Hosting and Distribution), and [client-recommendations.md](client-recommendations.md) (client implementation recommendations).
 
 ---
 
 ## 1. Design Principles
 
-Identity in neusnet is built on three principles:
+Identity in Neusnet is built on three principles:
 
-**Minimum viable identity is a keypair.** A user who generates an [Ed25519](https://ed25519.cr.yp.to) keypair and never publishes anything else has a valid neusnet identity. No registration, no username database, no central authority. The public key is the identifier; the private key is the credential.
+**Minimum viable identity is a keypair.** A user who generates an [Ed25519](https://ed25519.cr.yp.to) keypair and never publishes anything else has a valid Neusnet identity. No registration, no username database, no central authority. The public key is the identifier; the private key is the credential.
 
 **Richer identity is optional and user-controlled.** Users may publish a hosted identity document containing a display name, avatar, profile text, and links to other accounts. This is a convenience layer on top of the keypair, not a requirement.
 
@@ -20,7 +20,7 @@ Identity in neusnet is built on three principles:
 
 ## 2. User Identifiers
 
-A neusnet user identifier is the **Base58-encoded Ed25519 public key** of the user's keypair, prefixed with `nid1` to namespace it from other Base58-encoded identifiers. The Base58 encoding uses Bitcoin's alphabet (`123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz`):
+A Neusnet user identifier is the **Base58-encoded Ed25519 public key** of the user's keypair, prefixed with `nid1` to namespace it from other Base58-encoded identifiers. The Base58 encoding uses Bitcoin's alphabet (`123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz`):
 
 ```
 nid1<Base58-encoded 32-byte Ed25519 public key>
@@ -38,38 +38,38 @@ Display names are not unique and must never be used as the primary identifier in
 
 ### 2.1 Alternative Identity Substrates
 
-Users who prefer not to manage raw keypairs may use identifiers from other systems as their neusnet user identifier, at the cost of some degree of centralization:
+Users who prefer not to manage raw keypairs may use identifiers from other systems as their Neusnet user identifier, at the cost of some degree of centralization:
 
 | Substrate | Identifier form | Notes |
 |-----------|----------------|-------|
 | [AT Protocol](https://atproto.com) | `at://did:plc:...` or `at://did:web:...` | Decentralized; recommended alternative |
-| [Nostr](https://nostr.com) | `npub1...` (secp256k1) | Large existing ecosystem; different curve from native neusnet |
+| [Nostr](https://nostr.com) | `npub1...` (secp256k1) | Large existing ecosystem; different curve from native Neusnet |
 | [W3C DID](https://www.w3.org/TR/did-core/) | `did:key:...`, `did:web:...`, etc. | Most interoperable standard |
 | OAuth/SSO | `oauth:<provider>:<user-id>` | Centralized; acceptable for early adoption, not recommended long-term |
 
-When an alternative substrate identifier is used, the signature scheme associated with that substrate applies (see Section 4). Rating records and metadata files from such users are valid neusnet objects; they simply use a different identifier format and signing method.
+When an alternative substrate identifier is used, the signature scheme associated with that substrate applies (see Section 4). Rating records and metadata files from such users are valid Neusnet objects; they simply use a different identifier format and signing method.
 
 Clients should display a visual indicator of which identity substrate a user is using, so other users can understand the trust and decentralization properties of that identity.
 
 ### 2.2 External Platform Identity Binding
 
-Users who have accounts on platforms that provide no native cryptographic identity and no open API — traditional forums, Reddit, Twitter/X, phpBB installations, and similar — can still anchor those accounts to their neusnet identity through a mutual attestation convention requiring no platform cooperation.
+Users who have accounts on platforms that provide no native cryptographic identity and no open API — traditional forums, Reddit, Twitter/X, phpBB installations, and similar — can still anchor those accounts to their Neusnet identity through a mutual attestation convention requiring no platform cooperation.
 
 The binding works in two directions simultaneously, and is only considered verified when both are present:
 
-**Direction 1 — Platform → neusnet (the key token):**
-The user publishes their neusnet public key as a parseable token in their platform profile bio, or in the body of a designated post (e.g. a pinned post, a profile post, or an introductory thread post). The canonical token format is:
+**Direction 1 — Platform → Neusnet (the key token):**
+The user publishes their Neusnet public key as a parseable token in their platform profile bio, or in the body of a designated post (e.g. a pinned post, a profile post, or an introductory thread post). The canonical token format is:
 
 ```
 [neusnet:nid1<Base58-encoded public key>]
 ```
 
-For example: `[neusnet:nid1F3sAqQpLzFtKmVbRwXcNyHjDgEoIuPe...]`
+For example: `[Neusnet:nid1F3sAqQpLzFtKmVbRwXcNyHjDgEoIuPe...]`
 
-This token asserts: "whoever controls this platform account also controls this neusnet keypair." Any client that can read the platform profile can extract and verify the key.
+This token asserts: "whoever controls this platform account also controls this Neusnet keypair." Any client that can read the platform profile can extract and verify the key.
 
-**Direction 2 — neusnet → platform (the links claim):**
-The user includes the URL of their platform profile in the `links` array of their neusnet identity document, signed with their neusnet private key.
+**Direction 2 — Neusnet → platform (the links claim):**
+The user includes the URL of their platform profile in the `links` array of their Neusnet identity document, signed with their Neusnet private key.
 
 For example, in the identity document:
 ```json
@@ -78,22 +78,22 @@ For example, in the identity document:
 ]
 ```
 
-This asserts the reverse: "the neusnet identity `nid1...` is also the operator of this platform account."
+This asserts the reverse: "the Neusnet identity `nid1...` is also the operator of this platform account."
 
 **Verification procedure:**
-A client verifying a claimed binding between a platform account and a neusnet identity should:
+A client verifying a claimed binding between a platform account and a Neusnet identity should:
 1. Retrieve the platform profile and extract the `[neusnet:nid1...]` token from the bio or designated post.
-2. Resolve the neusnet identity document for the extracted key.
+2. Resolve the Neusnet identity document for the extracted key.
 3. Confirm that the identity document's `links` array contains the platform profile URL.
-4. If both checks pass, the binding is verified: the platform account and the neusnet identity are mutually attested as belonging to the same person.
+4. If both checks pass, the binding is verified: the platform account and the Neusnet identity are mutually attested as belonging to the same person.
 
 A unilateral claim in either direction alone — a key token in a bio with no corresponding `links` entry, or a `links` entry pointing to a profile with no key token — should be displayed as unverified.
 
 **Implications for ratings and affinity:**
-When a binding is verified, ratings given to content published under the platform account contribute to affinity with the verified neusnet identity, not merely to an anonymous platform URL. A third party who introduces a platform post as a bridged neusnet metadata file (metadata.md §6.3) and correctly sets the `author` field to the verified neusnet identity enables those ratings to flow into the trust graph against the author's full identity. Without verified binding, ratings accumulate against the platform URL as an opaque identifier with no connection to the trust graph.
+When a binding is verified, ratings given to content published under the platform account contribute to affinity with the verified Neusnet identity, not merely to an anonymous platform URL. A third party who introduces a platform post as a bridged Neusnet metadata file (metadata.md §6.3) and correctly sets the `author` field to the verified Neusnet identity enables those ratings to flow into the trust graph against the author's full identity. Without verified binding, ratings accumulate against the platform URL as an opaque identifier with no connection to the trust graph.
 
 **Historical note:**
-This convention follows a well-established pattern: PGP users distributed their key fingerprints in email signatures and forum profiles for decades before email clients natively supported cryptographic identity. The neusnet key token is the same idea applied to the modern fragmented platform landscape. It requires no cooperation from the platform, no API access, and no changes to how the platform works — only the ability to edit a bio or post a message.
+This convention follows a well-established pattern: PGP users distributed their key fingerprints in email signatures and forum profiles for decades before email clients natively supported cryptographic identity. The Neusnet key token is the same idea applied to the modern fragmented platform landscape. It requires no cooperation from the platform, no API access, and no changes to how the platform works — only the ability to edit a bio or post a message.
 
 ---
 
@@ -101,7 +101,7 @@ This convention follows a well-established pattern: PGP users distributed their 
 
 ### 3.1 Key Generation
 
-A neusnet keypair is a standard Ed25519 keypair:
+A Neusnet keypair is a standard Ed25519 keypair:
 - **Private key**: 32 bytes of cryptographically secure random data
 - **Public key**: the corresponding 32-byte Ed25519 public key, derived deterministically from the private key
 
@@ -130,7 +130,7 @@ Users should treat recovery key distribution as a security-critical decision. A 
 
 ### 4.1 Signature Algorithm
 
-The native neusnet signature algorithm is **Ed25519** as specified in [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032).
+The native Neusnet signature algorithm is **Ed25519** as specified in [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032).
 
 For users on alternative substrates, the signature algorithm associated with that substrate applies:
 - AT Protocol DIDs: typically Ed25519 or secp256k1 depending on DID method
@@ -167,7 +167,7 @@ A record whose signature does not verify must be treated as invalid and discarde
 
 ## 5. Identity Documents
 
-An identity document is an optional hosted file that provides human-readable and machine-readable information about a user. It is not required for participation in the neusnet network but is recommended for any user who wants to be recognizable to others.
+An identity document is an optional hosted file that provides human-readable and machine-readable information about a user. It is not required for participation in the Neusnet network but is recommended for any user who wants to be recognizable to others.
 
 ### 5.1 Hosting
 
@@ -202,7 +202,7 @@ An identity document is a signed JSON object:
 
 **`neusnet_version`** — integer. Must be `1`.
 
-**`type`** — string. Must be `"identity"`. Distinguishes identity documents from post metadata files and other neusnet JSON objects.
+**`type`** — string. Must be `"identity"`. Distinguishes identity documents from post metadata files and other Neusnet JSON objects.
 
 **`id`** — string. The user identifier this document describes. Must match the key used to produce the `signature`.
 
@@ -220,7 +220,7 @@ An identity document is a signed JSON object:
 
 **`recovery_threshold`** — integer. Optional. The minimum number of recovery key signatures required to authorize a recovery rotation (see Section 6.2). Defaults to `1` if absent. Users who want stronger recovery security may register multiple recovery keys and set a higher threshold — for example, `recovery_threshold: 2` with three registered keys requires any two to cooperate. Must be at least `1` — a threshold of `0` would authorize a recovery rotation on no signatures at all — and must not exceed the length of `recovery_keys`; giving a threshold when there are no recovery keys is invalid.
 
-**`linked_ids`** — array. Optional. A list of other neusnet identities the user voluntarily declares as also belonging to them. See Section 7.
+**`linked_ids`** — array. Optional. A list of other Neusnet identities the user voluntarily declares as also belonging to them. See Section 7.
 
 **`aggregate_linked`** — boolean. Optional. The user's preferred default for how other users' clients should treat their linked identities in trust graph computation. `true` means the user prefers their linked identities to be treated as a single node for affinity purposes; `false` (the default if absent) means they prefer them treated as distinct nodes. Other users' clients may override this preference per their own settings — see Section 7.1.
 
@@ -230,11 +230,11 @@ An identity document is a signed JSON object:
 
 **`timestamp`** — integer. Unix timestamp of when this version of the identity document was published.
 
-**`signature`** — string. Cryptographic signature over all other fields in JCS canonical form, using the applicable signing algorithm for the user's identity substrate (see Section 4). For native neusnet identities this is Ed25519; for alternative substrates the substrate's own signing algorithm applies.
+**`signature`** — string. Cryptographic signature over all other fields in JCS canonical form, using the applicable signing algorithm for the user's identity substrate (see Section 4). For native Neusnet identities this is Ed25519; for alternative substrates the substrate's own signing algorithm applies.
 
 ### 5.3 Identity Document Discovery
 
-Given a native neusnet user identifier (`nid1...`), the address of that user's identity document is derived deterministically from their public key as follows:
+Given a native Neusnet user identifier (`nid1...`), the address of that user's identity document is derived deterministically from their public key as follows:
 
 **Step 1 — Derive the IPNS name from the keypair:**
 
@@ -351,7 +351,7 @@ When a client accesses an identity document, it should lazily check that identit
 
 ## 7. Voluntary Identity Linking
 
-A user who maintains multiple neusnet identities may voluntarily declare them as linked by including identity link records in each identity's `linked_ids` array.
+A user who maintains multiple Neusnet identities may voluntarily declare them as linked by including identity link records in each identity's `linked_ids` array.
 
 An identity link record is:
 

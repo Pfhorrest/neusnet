@@ -1,4 +1,4 @@
-# neusnet
+# Neusnet
 
 *A proposed decentralized network for reviewing, organizing, and discussing anything.*
 
@@ -195,7 +195,7 @@ It also creates a natural incentive for existing platforms and clients to integr
 
 Neusnet is designed as a stack of independent layers, each of which can in principle be swapped out for alternatives. This is deliberate: the project's ideas should be able to interoperate with other decentralized systems, not compete with them.
 
-### Layer 1: Reviews
+### Reviews
 
 The review protocol is the central layer. A review is a signed record identifying its reviewer, target, dimension, numerical value, optional comment, timestamp, and visibility.
 
@@ -205,7 +205,7 @@ The review layer is **platform-agnostic**. Target identifiers can be anything su
 
 *Specified in detail in [reviews.md](spec/reviews.md).*
 
-### Layer 2: Identity
+### Identity
 
 Users can be identified by a stable, verifiable identifier used to verify signatures on reviews and other signed records. One self-sovereign option is a **cryptographic keypair**: the public key identifies the user and the private key signs their contributions, without requiring a central registry to issue the identity.
 
@@ -221,7 +221,7 @@ Clients can compose this with the feed model to produce a **buddy list** for any
 
 *Specified in detail in [identity.md](spec/identity.md).*
 
-### Layer 3: Content Hosting and Distribution
+### Content Hosting and Distribution
 
 This layer is **deliberately hosting-agnostic**. Review records identify and discuss targets without requiring the target content to be hosted by Neusnet. When users publish original contributions, the signed review records themselves can be hosted and distributed through the same mechanisms used for other Neusnet data.
 
