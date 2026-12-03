@@ -120,9 +120,9 @@ A review record is a signed data structure representing one user's current or hi
   "target":        "<target-identifier>",
   "target_type":   "<content | user | category>",
   "target_hash":   "<algorithm:hexdigest>",
-  "dimension":   "<normalized-category-name or comment identifier>",
+  "dimension":     "<normalized-category-name or comment identifier>",
   "value":         <number in [-1, +1] | null>,
-  "comment":       "<text>",
+  "body":          "<text>",
   "timestamp":     <unix timestamp, integer seconds>,
   "public":        <boolean>,
   "signature":     "<cryptographic signature over all other fields>"
@@ -151,7 +151,7 @@ The root target is represented by `target_type: "content"` and `target: ""`. It 
 
 **`value`** — required. A number in [-1, +1], or `null` to indicate that the current review expresses no numerical rating. Null may withdraw a previously issued numerical rating, but does not require the accompanying comment to be removed.
 
-**`comment`** — optional string. The text accompanying the review. It may provide evaluation, explanation, description, or conversational content. The comment is plain text; its interpretation and presentation are client responsibilities.
+**`body`** — optional string. The text accompanying the review. It may provide evaluation, explanation, description, or conversational content. The body is plain text; its interpretation and presentation are client responsibilities.
 
 **`timestamp`** — integer. Unix timestamp (seconds since epoch) at which this particular record was issued. Used to determine which record is current for a given reviewer-target-dimension tuple. It is not used as a recency weight in aggregation.
 
@@ -204,7 +204,7 @@ SHA-256(
          "target_type": <target_type>,
          "target": <target>,
          "timestamp": <initial timestamp>,
-         "comment": <initial comment>
+         "body": <initial comment>
        }))
 )
 ```
@@ -212,7 +212,7 @@ SHA-256(
 Where:
 
 - `timestamp` is the Unix timestamp in seconds from the initial review record that creates the comment.
-- `comment` is the exact initial comment string encoded as represented in the JSON object, without Unicode normalization.
+- `body` is the exact initial comment string encoded as represented in the JSON object, without Unicode normalization.
 - `JCS` is the JSON Canonicalization Scheme specified by [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785).
 - The SHA-256 digest is encoded as lowercase hexadecimal.
 
@@ -244,8 +244,8 @@ This applies equally to numerical ratings, ratings with commentary, and comment-
 For example:
 
 - A user may edit a numerical rating by issuing a newer record with the same tuple and a different `value`.
-- A user may edit the comment accompanying a numerical rating by issuing a newer record with the same tuple and a different `comment`.
-- A user may edit a comment-only review by issuing a newer record with the same tuple, retaining its synthetic dimension while changing its `comment`.
+- A user may edit the comment accompanying a numerical rating by issuing a newer record with the same tuple and a different `body`.
+- A user may edit a comment-only review by issuing a newer record with the same tuple, retaining its synthetic dimension while changing its `body`.
 - A user may withdraw a numerical rating by issuing a newer record with `value: null` and the same tuple, optionally retaining its comment.
 - A user may withdraw the entire current contribution by issuing a newer record with `value: null`, omitting its comment, and retaining the same tuple.
 
@@ -346,7 +346,7 @@ SHA-256(
 )
 ```
 
-`JCS` is the JSON Canonicalization Scheme specified by [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785). The object contains exactly the four identity fields shown. The `target_hash`, `value`, `comment`, `timestamp`, `public`, and `signature` fields are not included.
+`JCS` is the JSON Canonicalization Scheme specified by [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785). The object contains exactly the four identity fields shown. The `target_hash`, `value`, `body`, `timestamp`, `public`, and `signature` fields are not included.
 
 The target type of a review referencing another review is `"content"`, and its `target` is the target review's derived identifier. A review is content, not a separate target entity type.
 
@@ -1166,7 +1166,7 @@ No batch or transport representation may contain a record with `public: false`. 
 
 ## 8. Open Questions
 
-**8.1 Comment formatting.** The protocol defines `comment` as plain text. Client conventions for formatting, links, line breaks, and other presentation features can be refined through implementation experience. Clients should not assume that a comment contains safe HTML or other executable markup.
+**8.1 Comment formatting.** The protocol defines `body` as plain text. Client conventions for formatting, links, line breaks, and other presentation features can be refined through implementation experience. Clients should not assume that a comment contains safe HTML or other executable markup.
 
 **8.2 Category input normalization.** The canonical category format is specified in Section 6. Clients may provide convenient user-facing transformations of punctuation where the intended word boundaries are clear. Further implementation experience may help refine recommended input behavior without changing the canonical wire format.
 
