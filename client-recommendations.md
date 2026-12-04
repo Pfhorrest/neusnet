@@ -50,6 +50,8 @@ The protocol permits reviews and posts to target users and categories as well as
 
 When a user adds explanatory text to a rating or tag, the interface should make it clear that the text accompanies that rating or tag. It should not silently create an additional post.
 
+However, when a user is composing a post, clients should offer an interface for the user to easily issue a specified rating and tags of their own post immediately upon submission, so as to link their post immediately into the trust graph for others to discover. An automatic +1 self-rating in the root dimension is a reasonable default, implying the post author's endorsement of their own post; they may always issue an updated null, neutral, or even negative rating if they wish to later disavow it.
+
 ---
 
 ## A Three-Column Category, User, and Content Browser
@@ -84,7 +86,7 @@ This lets a user explore not only whom they trust directly, but also the trust r
 
 ### Middle column: Content feed
 
-The middle column should display Neusnet posts, not every review record. A post is a review in a hash category. Ratings and tags of that post are shown as attributes and available for inspection, rather than being presented as additional feed items.
+The middle column should display Neusnet posts and other content that has been tagged or rated on Neusnet. Ratings and tags of each post or other content item are shown as attributes and available for inspection, rather than being presented as additional feed items.
 
 The feed should be filtered by:
 
@@ -105,6 +107,8 @@ A client should avoid treating the underlying graph as a literal tree. Relations
 - Show the rating or affinity associated with each step.
 
 The user should be able to adjust the threshold and remove or change any breadcrumb selection without losing the rest of the browsing context.
+
+When the user composes a new post while viewing a selected feed of content, the client should by default suggest that the post be automatically tagged with the selected categories upon submission. This allows for quick submission of posts that will appear in the same collection of posts the user is already viewing (at least for them, subject to different filtration through the trust graph for other users).
 
 ---
 
