@@ -2,77 +2,127 @@
 
 *Working draft — design phase*
 
-This document collects recommended, non-mandatory client behaviors and interface patterns for neusnet implementations. None of what follows is a protocol requirement: implementations may differ or omit these features without breaking interoperability. It is a companion to [README.md](README.md) (overview and motivation), [spec/reviews.md](spec/reviews.md) (Review Protocol), [spec/identity.md](spec/identity.md) (Identity), and [spec/hosting.md](spec/hosting.md) (Content Hosting and Distribution).
+This document collects recommended, non-mandatory client behaviors and interface patterns for Neusnet implementations. None of what follows is a protocol requirement: implementations may differ or omit these features without breaking interoperability. It is a companion to [README.md](README.md) (overview and motivation), [spec/reviews.md](spec/reviews.md) (Review Protocol), [spec/identity.md](spec/identity.md) (Identity), and [spec/hosting.md](spec/hosting.md) (Content Hosting and Distribution).
 
 ---
 
-## Review and Content Discovery
+## Ratings, Tags, and Posts
 
-Peers should exchange signed public review records, including records they have retrieved from other peers. Since review records are intended to be small, clients should generally prefer exchanging the matching records themselves rather than only exchanging identifiers that require a second round of fetching. Relays and caches should preserve the original signed records rather than rewriting or re-signing them.
+The review protocol uses one signed record type, but clients should make its three common uses clearly distinguishable.
 
-A client can use these records to build a local view of the review graph, while retrieving the referenced content separately when needed. A review may refer to content hosted elsewhere, to another review, to a user, or to a category. Clients should not require externally hosted content to be imported into a separate neusnet post or metadata object before it can be reviewed.
+| Dimension | User-facing term | Function |
+|---|---|---|
+| Root category (`""`) | **Rating** | General evaluation |
+| Ordinary category | **Tag** | Organization and association |
+| Hash category (`#sha256:…`) | **Post** | Discussion and publication |
 
-In an IPFS deployment, clients can consider pinning records and content that they find useful (e.g. positively rated):
+The dimension determines the kind of contribution. The presence of a `body` field does not. A rating or tag may include explanatory text, but that text remains part of that rating or tag. It should not automatically be presented as a separate post or content-feed item. Only a review in a hash category is a post.
 
-- **Review records** are generally small and useful to retain for graph traversal and discussion. Clients may pin the current public records they rely on, subject to storage limits and the user's retention preferences.
-- **Referenced content** may be much larger. Clients might pin it only above a configurable endorsement threshold, below a configurable file-size limit, or when the user explicitly requests it.
-- **Remote pinning** can help keep selected content available while a user's own device is offline. Which service to use and what to pin should remain user-configurable; a client should not choose a remote service on the user's behalf.
+Clients should make the distinctions apparent both when composing contributions and when displaying them:
 
-Conversely, content retrieved and processed but found unhelpful (e.g. negatively rated) can eventually be unpinned or garbage-collected. Users contribute by reviewing and sharing content; they are not obligated to host everything they have encountered indefinitely.
+- **Ratings** should be shown as evaluations in the root dimension. A post's overall rating should be its aggregate in the root dimension, calculated from the current viewer's graph.
+- **Tags** should be shown as category associations. A post may have multiple tags, each representing an ordinary category dimension in which it has been tagged.
+- **Posts** should be presented as content items with their own body and identity. They can be rated, tagged, and discussed through separate reviews targeting the post's review identifier.
 
-An endorsement or pinning policy is a local client choice. It should not be confused with a protocol-level guarantee that positively reviewed content will remain available.
+A post's detail view should allow users to inspect its individual rating and tag reviews, not just their aggregate displays. The body text attached to a rating or tag should be accessible in that review's detail view, but should not be promoted into the post feed. This keeps the feed focused on actual posts while preserving the explanations and discussion attached to individual ratings and tags.
 
-## Cached Review Distribution
+The aggregate root rating is viewer-relative, not a universal score. Two users may see different overall ratings for the same post because they have different review graphs, trusted users, category preferences, and known records.
 
-Proximal peers can serve not only their own current public review records but also **cached copies of review records** they have retrieved from other peers. This can give a client a useful approximation of a broader graph without requiring it to crawl outward hop by hop before it has enough information to be useful.
+---
 
-A client can operate in two modes simultaneously:
+## Composing Posts: New, Reply, and Forward
 
-- **Fast approximate mode:** cached review records from proximal peers are available immediately and provide a useful working approximation of the graph.
-- **Lazy verification mode:** the client contacts more distant peers and, where appropriate, the original reviewers to discover newer records and update its local view.
+Clients should offer clear composition actions for the three common kinds of content-targeted post.
 
-All review records are signed by their original reviewers. A relay can therefore forward a record without being able to alter its signed contents undetectably. Clients should nevertheless distinguish authenticity from freshness and completeness: a valid signature does not prove that a cached record is the newest one, or that a peer has provided every relevant record.
+| Action | Target | Meaning |
+|---|---|---|
+| **New** | Root target (`target_type: "content"`, `target: ""`) | Start an original Neusnet post |
+| **Reply** | Identifier of an existing Neusnet post | Add a post to that discussion |
+| **Forward** | External URI or other supported external content identifier | Reference external content in a Neusnet post |
 
-When a client discovers conflicting versions of the same review, it should apply the review protocol's timestamp and supersedence rules rather than trusting whichever peer supplied a record most recently. Peers may cache and redistribute records, but should preserve their original signatures and identity.
+Each action creates a review in a new hash category, with the post's text in `body`. The post receives its own stable review identifier and can subsequently be rated, tagged, or targeted by replies.
 
-The default exchange can focus on each review's newest known record, with older history available when requested or when a client has a particular reason to retain it. This keeps routine synchronization lightweight while allowing clients to support historical views where useful.
+A forward refers to the external resource; it does not imply copying the resource into Neusnet or changing where it is hosted. A client may retrieve and display a preview, subject to availability and access restrictions. A user may also rate or tag an external resource directly without creating a forward post. Those ratings and tags do not themselves become posts.
 
-## Channels as Saved Views
+Likewise, a user can rate or tag an existing Neusnet post without replying to it. Such a rating or tag targets the post's review identifier but uses the root or an ordinary category as its dimension. It is not a Reply post.
 
-A **channel** is a persistent, user-defined view over the review graph. It may focus on a category, a group of related categories, or a more elaborate combination of review and content filters. Channels are useful as a primary navigation and discovery mechanism, but they are not separate network locations or containers into which content is published.
+The protocol permits reviews and posts to target users and categories as well as content. New, Reply, and Forward are recommended actions for the common content-targeting cases, not an exhaustive list of all operations a client may support.
 
-Categories are freeform names, not a hierarchical tag system. A category's relationship to another category is expressed through reviews and the graph's ordinary inference rules, not by shared spelling, punctuation, or a parent-child naming convention. Clients should therefore avoid treating a category such as `philosophy.epistemology` as a subcategory of `philosophy` merely because of its name.
+When a user adds explanatory text to a rating or tag, the interface should make it clear that the text accompanies that rating or tag. It should not silently create an additional post.
 
-A useful channel interface might offer:
+---
 
-**Category-based views.** Users can create channels around categories they care about, including categories they have encountered through other people's reviews. A channel may include content reviewed in a particular dimension, or use inferred relationships between categories to broaden or narrow its scope. Clients should make the active criteria understandable and let users adjust them rather than silently expanding a channel's meaning.
+## A Three-Column Category, User, and Content Browser
 
-**Combinations of filters.** Users may want a channel to combine several categories, thresholds, content types, or other local criteria. Clients should expose how these criteria combine — for example, whether several selected categories are required together or whether any one of them is sufficient. The channel definition is a local saved query, not a new kind of network object.
+A useful default client layout is a three-column browser in which categories and users are navigable graph relationships and the middle column displays matching posts.
 
-**Category discovery.** Clients can offer a browsable index of categories found in the review graph, especially categories receiving positive reviews in users' root-category views. Relationships inferred between categories can help suggest related topics. Suggestions should explain why a category is being recommended and let the user accept, ignore, or dismiss it.
+### Left column: Category paths
 
-**Local organization.** Users may arrange, group, rename, or nest their own channels for navigation convenience. Such an arrangement is a personal interface choice; it does not create a corresponding hierarchy in the shared category system.
+The left column should initially show categories ranked by the current user's aggregate ratings of those categories in the root dimension. Categories with higher root ratings appear nearer the top.
 
-The root dimension (the empty category name) is the general-purpose view used for global visibility. Users can express broad category preferences there, while using other dimensions for more specific evaluations and discussions. A channel can make those different views accessible without turning categories into mandatory sections or communities.
+Expanding a category should show other categories the user rates in that category, again sorted by their aggregate ratings there. For example:
 
-## Composing Reviews and Comments
+- The root dimension might rank `important` highest.
+- Expanding `important` might show `philosophy` as its highest-rated category.
+- Expanding `philosophy` might show `epistemology`, and so on.
 
-Clients should make it easy to contribute from the context in which a user encounters content, while keeping the underlying review model clear.
+The same category may appear under more than one parent because category relationships are not an exclusive taxonomy. The expanded path is a route through the graph, not an assertion that the selected category has one canonical parent.
 
-A review may carry a numerical value, a written comment, or both. A comment-only review uses its own synthetic dimension so that a reviewer can leave multiple independent comments on the same target. A review using an ordinary category dimension can also include a comment, allowing the reviewer to combine a category association, a numerical evaluation if desired, and written discussion in one contribution.
+Rating a category positively in the root dimension is a simple way to pin it higher in the top-level list. It also allows ratings in that category to contribute more positively to the user's general content view through the ordinary category-inference rules.
 
-A client composing a contribution from within a channel might therefore:
+### Right column: User paths
 
-- Offer the channel's category as a convenient dimension for a review, without making that choice mandatory.
-- Make the distinction between a numerical review, a comment-only contribution, and a combined review clear.
-- Let users reply to an existing review by creating a new review that targets that review.
-- Allow users to review or discuss external content directly, using its content identifier rather than requiring a neusnet copy.
+The right column should show users ranked by the current user's aggregate ratings in the currently selected category. Selecting a different category in the left column changes the dimension in which these user relationships are explored.
 
-**Standalone posts** use the same review mechanism. An opening contribution that is not a comment on pre-existing content targets the root target — the empty content identifier — and includes a comment-only review. The resulting review has its own stable review identifier and can itself be discussed, reviewed, or categorized by later reviews.
+Expanding a user should show the users that person rates in that same category, sorted by the rating values or aggregates associated with that person's own reviews. For example:
 
-The distinction between creating a standalone post and categorizing that post is important. A comment-only opening contribution does not automatically acquire a category merely because it was composed while viewing a channel. A user who wants to associate it with a category can make a separate review targeting the new review's identifier, using that category as its dimension. A client may streamline this workflow, but should not obscure that these are distinct reviews.
+- In the selected `cats` category, the current user's highest-rated person might be Alice.
+- Expanding Alice might show Bob as the person Alice most highly rates in `cats`.
+- Expanding Bob might show the people Bob rates in `cats`.
 
-Likewise, composing a comment in a channel does not mean that the channel is a network room to which the comment is posted. The channel is the user's saved view; the resulting review is an ordinary contribution to the shared review graph.
+This lets a user explore not only whom they trust directly, but also the trust relationships through which other people's reviews can influence their own view. Positively rating a user in a category is a way to favor that person's judgment in that subject, much as choosing a moderator is a way to choose whose judgment will guide a community.
+
+### Middle column: Content feed
+
+The middle column should display Neusnet posts, not every review record. A post is a review in a hash category. Ratings and tags of that post are shown as attributes and available for inspection, rather than being presented as additional feed items.
+
+The feed should be filtered by:
+
+- The user's aggregate rating of the post in the root dimension, using the global visibility threshold.
+- The selected category breadcrumb path, so that the post is supported by the chosen sequence of category relationships.
+- The selected user breadcrumb path, so that the post is supported by the chosen sequence of user relationships.
+
+The default behavior should be conjunctive: a post must meet the selected threshold in the root dimension and satisfy every active category and user path condition. This matches the idea of drilling down through both topic relationships and trusted curators. Clients should make these active conditions visible and explain why a post appears.
+
+The category path and user path are graph traversals, not simple lists of independent filters. For example, the category path `enjoyable → funny → animals → cats` expresses a sequence of category relationships through which a rating in `cats` can influence the user's view in `enjoyable`. The user path `Alice → Bob → Charlie` expresses a sequence of user relationships through which Charlie's reviews can influence the current user's view.
+
+A client should avoid treating the underlying graph as a literal tree. Relationships can be bidirectional, cyclic, and shared by multiple paths. A category or user may appear in more than one branch. The interface should:
+
+- Represent the current selection as explicit breadcrumbs.
+- Allow the same entity to be reached through different paths.
+- Avoid endlessly expanding an entity that already appears on the current path.
+- Make the selected path's direction and meaning understandable.
+- Show the rating or affinity associated with each step.
+
+The user should be able to adjust the threshold and remove or change any breadcrumb selection without losing the rest of the browsing context.
+
+---
+
+## Categories, Users, and Personal Moderation
+
+Categories and users provide complementary ways to shape a personal view of the network.
+
+A category is a freeform name, not an owned room or a position in a centrally maintained taxonomy. Category relationships are established by ratings of categories in other categories and by the graph's inference rules. Category names themselves do not encode hierarchy: `philosophy.epistemology`, for example, is not automatically a subcategory of `philosophy`.
+
+The category browser can nevertheless present these relationships as expandable paths. A user can positively rate a category in the root dimension to make it more prominent and to favor content that receives positive ratings in that category. They can also rate categories within other categories to establish more specific relationships.
+
+The user browser provides the complementary mechanism: choosing whose judgment to rely on. A user who rates Alice positively in `philosophy` is choosing to give Alice's `philosophy` reviews more influence on their own view. If Alice positively rates Bob in that same dimension, the current user's graph can derive further influence through Bob.
+
+This is similar to **choosing your own moderation team**, but without granting those people administrative powers. The chosen users influence the reader's own curation; they cannot delete content, change another person's feed, or impose a universal ruling. Readers can choose different people, combine several paths, or change their preferences at any time.
+
+This also means that communities need not be defined by one shared membership list or one authoritative set of moderators. People can converge around categories and trusted curators while retaining individual control over what they see.
+
+---
 
 ## Common Categories and Category Interfaces
 
@@ -87,11 +137,15 @@ For convenience, clients may prominently offer a small set of conventional categ
 
 These are suggestions, not an exhaustive list or a required classification scheme. Users should be able to create and use other categories freely.
 
-The root category is especially useful for broad preferences and general visibility. Positive or negative reviews in the root category can affect what rises into a user's general view, while reviews in other categories let users express more specific judgments. Clients should clearly distinguish the aggregate ratings for each specific category from the overall rating in the root category.
+Clients may use icons, short descriptions, tooltips, or other interface cues to help people understand commonly used categories. Because category names are open-ended, however, clients should avoid assuming that every category has a universal icon or an obvious meaning. The interface should keep the category's actual name visible and make unfamiliar or locally defined categories understandable.
+
+The root category is especially useful for broad evaluation and global visibility. Clients should clearly distinguish the aggregate rating in the root dimension from tags in ordinary categories and from the unique hash categories used for posts.
+
+---
 
 ## Personal AI Proxies
 
-A more speculative but potentially powerful client feature is allowing a user to run an AI agent, modeled on their own behavior, as a **separate neusnet identity** that acts on their behalf within configurable bounds. This section describes two possible modes of operation and safeguards that could make them compatible with the trust model.
+A more speculative but potentially powerful client feature is allowing a user to run an AI agent, modeled on their own behavior, as a **separate Neusnet identity** that acts on their behalf within configurable bounds. This section describes two possible modes of operation and safeguards that could make them compatible with the trust model.
 
 ### Why This Differs From Algorithmic Curation
 
@@ -113,33 +167,33 @@ A recommended identity-document extension would include:
 - An `operator` field identifying the human identity on whose behalf the proxy acts.
 - A `proxy: true` flag identifying the account as a proxy.
 
-Clients should clearly identify reviews and other contributions made by a proxy, without requiring viewers to inspect its profile to discover that it is automated. A proxy should not present its display name, avatar, or biography in a way likely to make viewers mistake it for its operator.
+Clients should clearly identify reviews and posts made by a proxy, without requiring viewers to inspect its profile to discover that it is automated. A proxy should not present its display name, avatar, or biography in a way likely to make viewers mistake it for its operator.
 
 The operator relationship is a disclosure and attribution relationship. Clients should not assume that it automatically creates a review-graph edge, transfers the operator's affinity to the proxy, or makes the proxy's reviews equivalent to reviews signed by the operator. The proxy remains a distinct identity whose contributions can be evaluated in their own right.
 
 ### Mode 1: Evaluation Proxy
 
-The simplest and lowest-risk application is a proxy that reads more content than its operator could reasonably review and creates numerical reviews based on what it predicts the operator would think.
+The simplest and lowest-risk application is a proxy that reads more content than its operator could reasonably review and creates numerical ratings and tags based on what it predicts the operator would think.
 
 **Mechanics.** The proxy evaluates content under its own identity. Its reviews remain distinguishable from the operator's reviews because they are signed by a different key. The operator's client should not imply that the operator personally made reviews they did not make.
 
-**Learning loop.** When the operator reviews something the proxy has already evaluated, any divergence can provide a useful signal. The proxy can update its model of the operator's preferences accordingly. Over time, its predictions may improve, particularly in domains where the operator frequently provides corrections.
+**Learning loop.** When the operator rates or tags something the proxy has already evaluated, any divergence can provide a useful signal. The proxy can update its model of the operator's preferences accordingly. Over time, its predictions may improve, particularly in domains where the operator frequently provides corrections.
 
-**Propagation to others.** Proxy reviews participate in the review graph in the same way as other reviews. They have no special distribution privilege. Where ordinary graph relationships support it, such as if the operator has a positive rating of their proxy (the suggested default, to enable the proxy's ratings to surface and filter content for the operator), they may contribute to other users' derived views. Otherwise, they remain available to people who encounter or seek out the proxy directly.
+**Propagation to others.** Proxy reviews participate in the review graph in the same way as other reviews. They have no special distribution privilege. Where ordinary graph relationships support it — for example, if the operator has positively rated their proxy (as should be suggested by default to enable the proxy's ratings to surface and filter content for the operator) — they may contribute to other users' derived views. Otherwise, they remain available to people who encounter or seek out the proxy directly.
 
-**Configuration.** Operators should be able to bound their proxy's activity — which channels or categories it monitors, how aggressively it reviews content, and whether its reviews are public.
+**Configuration.** Operators should be able to bound their proxy's activity — which category and user paths it monitors, how aggressively it rates and tags content, and whether its reviews are public.
 
 ### Mode 2: Conversational Proxy (Opt-In)
 
-A more involved application is a proxy that can create comments and replies, and possibly standalone contributions, but is intended to **fill gaps rather than compete with humans**.
+A more involved application is a proxy that can create posts — including replies and possibly original posts or forwards — but is intended to **fill gaps rather than compete with humans**.
 
 **Core principle.** The proxy exists to help where people are not engaging with one another, not to supplant human conversation. The recommendations below aim to keep it a backstop for absence rather than a competitor for attention.
 
-**Delay.** A conversational proxy should wait a substantial period — perhaps on the order of a day, configurable by its operator — before considering a response to a conversation it is not already participating in. If a human provides a satisfactory response during that window, the proxy stands down. This cold-insertion delay helps keep the proxy secondary.
+**Delay.** A conversational proxy should wait a substantial period — perhaps on the order of a day, configurable by its operator — before considering a reply to a conversation it is not already participating in. If a human provides a satisfactory response during that window, the proxy stands down. This cold-insertion delay helps keep the proxy secondary.
 
-This delay is distinct from the delay governing a proxy's response to a **direct reply to one of its own prior contributions**. Once a person has directly engaged with the proxy, it has been invited into that exchange. Clients should offer separate, independently configurable delays and rate limits for these situations: a cautious delay for unprompted participation in an existing conversation, and a shorter or nonexistent delay for responding to someone who has addressed the proxy.
+This delay is distinct from the delay governing the proxy's response to a **direct reply to one of its own prior posts**. Once a person has directly engaged with the proxy, it has been invited into that exchange. Clients should offer separate, independently configurable delays and rate limits for these situations: a cautious delay for unprompted participation in an existing conversation, and a shorter or nonexistent delay for responding to someone who has addressed the proxy.
 
-**Rate limits and participation ceilings.** A proxy should have a hard ceiling on how much of any one conversation it can occupy — for example, a cap on its share of the messages in a thread. This helps prevent multiple independently operated proxies from numerically dominating a conversation.
+**Rate limits and participation ceilings.** A proxy should have a hard ceiling on how much of any one conversation it can occupy — for example, a cap on its share of the posts in a thread. This helps prevent multiple independently operated proxies from numerically dominating a conversation.
 
 **Selectivity.** A proxy should not attempt to participate in every conversation that meets its timing and topical criteria. It should focus on conversations its operator is particularly likely to care about, using the same behavioral model that informs its evaluations.
 
@@ -148,7 +202,7 @@ This delay is distinct from the delay governing a proxy's response to a **direct
 - **Clarifying persistent misunderstanding.** If one participant appears to be consistently misreading another's position, the proxy can attempt to restate the misunderstood position in the terms its originator likely intended.
 - **Surfacing overlooked synthesis.** If participants are arguing toward positions that share more common ground than either has acknowledged, the proxy can suggest a possible synthesis.
 - **Correcting factual errors.** If an unchallenged factual claim appears to be wrong, the proxy can offer a sourced, qualified correction rather than a flat assertion.
-- **Identify logical gaps.** If an unchallenged inference appears to be invalid, the proxy can offer a qualified explanation of the apparent fallacy, with elaboration on what *would* logically follow from the stated premises, or what unstated premises would make the inference valid.
+- **Identifying logical gaps.** If an unchallenged inference appears to be invalid, the proxy can offer a qualified explanation of the apparent fallacy, with elaboration on what *would* logically follow from the stated premises, or what unstated premises would make the inference valid.
 - **Answering unanswered questions.** If a direct question has gone unanswered, the proxy can offer a sourced and qualified answer while leaving room for a better human response.
 
 **Social ping, with optional tentative summary.** The proxy's default and lowest-risk action may be to simply flag its operator: "This looks like a conversation you might have something to say about." If configured to go further, it can accompany the notification with a tentative, clearly qualified summary of what it predicts the operator might say. This keeps the proxy primarily advisory and leaves the operator free to respond in their own words.
