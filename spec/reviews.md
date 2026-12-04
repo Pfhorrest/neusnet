@@ -2,7 +2,7 @@
 
 *Working draft — design phase*
 
-This document specifies the Neusnet review and trust graph protocol. It is a companion to [README.md](../README.md) (overview and motivation), [identity.md](identity.md) (Identity), [hosting.md](hosting.md) (Content Hosting and Distribution), and [client-recommendations.md](client-recommendations.md) (client implementation recommendations).
+This document specifies the Neusnet review and trust graph protocol. It is a companion to [README.md](../README.md) (overview and motivation), [identity.md](identity.md) (Identity), [hosting.md](hosting.md) (Content Hosting and Distribution), and [client-recommendations.md](../client-recommendations.md) (client implementation recommendations).
 
 Where the README describes *what* and *why*, this document describes *how*.
 
@@ -10,64 +10,76 @@ Where the README describes *what* and *why*, this document describes *how*.
 
 ## 1. Fundamental Concepts
 
-### 1.1 Entities and Categories
+### 1.1 Entities, Categories, and Contributions
 
 The Neusnet graph contains three kinds of entities:
 
 - **Users** — identified by stable user identifiers (see `identity.md`).
 - **Content** — anything identifiable that can be reviewed, including webpages, platform posts, media, and Neusnet reviews themselves.
-- **Categories** — identified by normalized category names (see Section 6).
+- **Categories** — identified by normalized category names or by the reserved hash-category namespace (see Section 6).
 
 These are all ordinary graph entities. No entity type has special ownership, authority, or taxonomy privileges.
 
-The **root target** is a special content identifier: the empty string `""` in the target position. It represents the absence of any particular content being reviewed. A review of the root target can be a standalone opening post in a discussion, or an ordinary numerical rating of the root target itself. It is not a separate entity type.
+The **root target** is a special content identifier: the empty string `""` in the target position. It represents the absence of any particular content being reviewed. A post targeting the root target is an original Neusnet post. The root target is not a separate entity type.
 
-A **review** is a signed contribution made by one user concerning one target. It may include:
+A **review** is a signed contribution made by one user concerning one target. It has one reviewer, one target, and one dimension. Its dimension determines which of three familiar kinds of contribution it represents:
 
-- A numerical rating, expressing the degree to which the reviewer associates the target with a category.
-- A comment, expressing an evaluation, description, explanation, or other text concerning the target.
-- Both a numerical rating and a comment.
+- A review in the **root category**, whose identifier is the empty string `""`, is a **rating**. It expresses a general evaluation of the target.
+- A review in an **ordinary category** is a **tag**. It associates the target with that category, positively or negatively.
+- A review in a **hash category**, in the reserved `#` namespace, is a **post**. It has a body and is independently addressable as a contribution.
 
-A review may be rating-only, comment-only, or combine a rating and a comment.
+These are different uses of the same underlying review record, not separate protocol object types. The wire-format `type` remains `"review"`.
 
-A numerical rating serves both **categorization** (describing what a target is, concerns, or is associated with) and **evaluation** (expressing how positively or negatively a target is regarded along a particular category). A comment provides an additional means of description and discussion.
+The dimension determines whether a review is a rating, tag, or post. The presence of a numerical value or a body does not change that classification:
 
-These are not separate protocol operations. Only context and presentation differentiate between a client treating a review as categorical, evaluative, or conversational.
+- A rating may include a body explaining or qualifying the evaluation.
+- A tag may include a body explaining or qualifying the classification.
+- A post has a body that constitutes the content of the contribution. It may also include a numerical value, which participates in the inference rules like any other numerical review in a valid dimension.
 
-A review may target any identifiable content, including another Neusnet review. This means the same protocol object serves as a rating, recommendation, descriptive link submission, standalone post, or reply in a discussion.
+A body accompanying a rating or tag does not turn that rating or tag into a post. It remains text belonging to that individual review.
 
-A category is itself an entity and may be reviewed in another category. This allows users to express relationships between categories using the same mechanism used to categorize and evaluate content and users. Categories may be associated with multiple other categories, and those associations may be positive, negative, or neutral.
+A numerical rating value expresses the degree to which the reviewer evaluates or associates the target with the relevant category. Ratings in the root category provide general evaluation. Tags in ordinary categories provide more specific organization and association.
 
-There are no protocol-defined fixed rating dimensions. Every ordinary category is user-defined, and any category may be used to review any eligible target. Clients may offer conventional defaults, but those defaults have no special status in the protocol.
+A post may target any eligible entity. When its target is content, three common cases correspond to familiar composition actions:
 
-One category has a special protocol role: the **root category**, whose identifier is the empty string `""` in the dimension position. Ratings in the root category express general, rather than subject-specific, relevance or evaluation. The root category is still an ordinary category entity for purposes of the rating graph and inference rules; its special role is in how clients interpret it for global visibility.
+- The root target (`target_type: "content"`, `target: ""`) creates a **New** post.
+- Another Neusnet post, identified by its review identifier, creates a **Reply**.
+- An external URI or other supported external content identifier creates a **Forward**.
 
-The root target and root category are distinct. The root target is a content identifier used in the target position; the root category is an empty category identifier used in the dimension position.
+These action names are client-facing conventions. The protocol does not require a specific interface, and it continues to permit reviews and posts targeting users and categories.
 
-### 1.2 Rating Values
+A category is itself an entity and may be reviewed in another category. This allows users to express relationships between categories using the same mechanism used to organize and evaluate content and users. Categories may be associated with multiple other categories, and those associations may be positive, negative, or neutral.
 
-A numerical rating value is a real number in the range **[-1, +1]**:
+There are no protocol-defined fixed ordinary categories. Every ordinary category is user-defined, and any category may be used to tag any eligible target. Clients may offer conventional defaults, but those defaults have no special status in the protocol.
 
-- `+1` is the strongest positive association.
-- `-1` is the strongest negative association.
+The **root category** has a special protocol role. Its identifier is the empty string `""` in the dimension position. Ratings in the root category express general, rather than subject-specific, evaluation. The root category is still a category entity for purposes of the review graph and inference rules; its special role is in how clients interpret it for global visibility.
+
+The root target and root category are distinct. The root target is an empty content identifier used in the target position; the root category is an empty category identifier used in the dimension position.
+
+### 1.2 Review Values
+
+A numerical review value is a real number in the range **[-1, +1]**:
+
+- `+1` is the strongest positive evaluation or association.
+- `-1` is the strongest negative evaluation or association.
 - `0` is explicit neutrality.
-- `null` means that the current review expresses no numerical rating.
+- `null` means that the current review expresses no numerical value.
 
-Zero and null are distinct. A zero is an active rating that expresses neutrality; null means that no numerical rating is currently expressed.
+Zero and null are distinct. A zero is an active numerical value that expresses neutrality; null means that no numerical value is currently expressed.
 
-A null-valued record can serve to retract a previously issued numerical rating. It can also retain a comment while withdrawing the numerical rating that accompanied it. Null is therefore not reserved exclusively for retraction: its meaning is simply that the current review has no numerical value.
+A null-valued record can serve to retract a previously issued numerical value. It can also retain a body while withdrawing the numerical value that accompanied it. Null is therefore not reserved exclusively for retraction: its meaning is simply that the current review has no numerical value.
 
-A missing review record means that the reviewer has not issued a review for that target in that dimension. Like a current null-valued record, it supplies no active numerical rating to inference or aggregation. Unlike a null-valued record, however, its absence is not an explicit update and cannot supersede an older record during synchronization.
+A missing review record means that the reviewer has not issued a review for this tuple. Like a current null-valued record, its absence supplies no active numerical value to inference or aggregation. Unlike a null-valued record, however, its absence is not an explicit update and cannot supersede an older record during synchronization.
 
-A null-valued record that supersedes an earlier numerical value withdraws that value. It must be retained as the newest known state so that an older numerical rating is not inadvertently resurrected when records are exchanged.
+A null-valued record that supersedes an earlier numerical value withdraws that value. It must be retained as the newest known state so that an older numerical value is not inadvertently resurrected when records are exchanged.
 
 Clients may expose a simple multiple-choice interface (positive, negative, neutral, and null) or allow finer-grained values. The protocol accepts any numeric value in the permitted range.
 
-An explicit zero is a genuine evidential contribution. It participates in inference like any other numerical rating. Any valid derivation containing a zero-strength input has strength zero, but that derivation still counts as one contribution during aggregation. This distinguishes an explicitly neutral rating from an absent or retracted numerical rating.
+An explicit zero is a genuine evidential contribution. It participates in inference like any other numerical value. Any valid derivation containing a zero-strength input has strength zero, but that derivation still counts as one contribution during aggregation. This distinguishes an explicitly neutral value from an absent or retracted numerical value.
 
 ### 1.3 Conventional Categories
 
-Clients may offer conventional categories as defaults. The suggested defaults are:
+Clients may offer conventional ordinary categories as defaults. The suggested defaults are:
 
 - `informative`
 - `enjoyable`
@@ -76,31 +88,31 @@ Clients may offer conventional categories as defaults. The suggested defaults ar
 
 These are ordinary categories, not reserved protocol dimensions. Users may use other categories, review categories themselves, and express preferences about categories through ordinary ratings in the root category.
 
-The root category serves as the mechanism for selecting global filter categories. There is one global threshold, applied to aggregate ratings in the root category. A user's preferences for particular categories are represented by ratings of those categories in the root category, rather than by a separate client-side filter configuration.
+The root category serves as the mechanism for expressing global category preferences. There is one global threshold, applied to aggregate ratings in the root category. A user's preferences for particular categories are represented by ratings of those categories in the root category, rather than by a separate protocol-level filter-category mechanism.
 
 ### 1.4 The Unified Review Graph
 
-Every numerical rating connects three entities in three distinct roles:
+Every numerical review connects three roles:
 
 1. The **user** issuing the review, called the *reviewer*.
 2. The **target** being reviewed.
-3. The **category** in which the target is being rated, called the *dimension*.
+3. The **category** in which the target is being reviewed, called the *dimension*.
 
 These three roles form a conceptual **rating triangle**.
 
-The *target* may be content, a user, or a category. The *reviewer* is always a user, and the *dimension* is normally an ordinary category.
+The *target* may be content, a user, or a category. The *reviewer* is always a user, and the *dimension* is always a category (either the root category, an ordinary category, or a hash category).
 
 The role positions remain distinct even when an entity occupies more than one role, as when a user reviews themselves. A rating triangle is a conceptual three-role relationship, not a requirement that all three entity identifiers be different.
 
-A comment-only review has a reviewer and a target, but uses a synthetic dimension identifier to distinguish it from other contributions by the same reviewer to the same target. It is still a review and can itself be targeted by another review. If it has no numerical value, it does not create a rating triangle.
+A post has a reviewer and target, and uses a unique hash category as its dimension. If its value is null, it does not create a numerical rating triangle. If it has a numerical value, that value creates a triangle and participates in inference like any other numerical review.
 
-The graph is built from numerical rating triangles. Valid combinations of two triangles can imply additional, derived rating triangles. Those derived triangles can in turn participate in further inferences, creating derivations through users, content, and categories.
+The graph is built from numerical rating triangles. Valid combinations of two triangles can imply additional, derived rating triangles. Those derived triangles can in turn participate in further inferences, creating derivations through users and categories.
 
-There are no separate graph systems for ratings, categorization, trust, discussion, or taxonomy. These are different interpretations and uses of the same review operation and its resulting graph.
+There are no separate graph systems for ratings, tags, posts, trust, or taxonomy. These are different interpretations and uses of the same review operation and its resulting graph.
 
-The graph is category-relative: the same entities may be related differently in different categories. Relationships between categories can also allow information to propagate from one category into another.
+The graph is category-relative: the same entities may be related differently in different dimensions. Relationships between categories can also allow information to propagate from one category into another.
 
-The root category participates in the same graph and inference rules. For example, a user may rate another user in the root category to express a general relationship, rate a review in the root category to express a general evaluation, or rate a category in the root category to express a general preference about that category.
+The root category participates in the same graph and inference rules. For example, a user may rate another user in the root category to express a general relationship, rate a post in the root category to express a general evaluation, or rate a category in the root category to express a general preference about that category.
 
 The root target is also an ordinary content target for rating purposes. Ratings of it do not receive any special inheritance or propagation beyond what follows from the four ordinary inference rules.
 
@@ -110,7 +122,7 @@ The root target is also an ordinary content target for rating purposes. Ratings 
 
 ### 2.1 Record Schema
 
-A review record is a signed data structure representing one user's current or historical numerical rating and/or comment concerning one target.
+A review record is a signed data structure representing one user's current or historical rating, tag, or post concerning one target.
 
 ```json
 {
@@ -120,7 +132,7 @@ A review record is a signed data structure representing one user's current or hi
   "target":        "<target-identifier>",
   "target_type":   "<content | user | category>",
   "target_hash":   "<algorithm:hexdigest>",
-  "dimension":     "<normalized-category-name or comment identifier>",
+  "dimension":     "<root category | normalized category | hash category>",
   "value":         <number in [-1, +1] | null>,
   "body":          "<text>",
   "timestamp":     <unix timestamp, integer seconds>,
@@ -139,19 +151,27 @@ A review record is a signed data structure representing one user's current or hi
 
 **`target_type`** — identifies the target as one of the following:
 
-- `"content"` — any identifiable content, including external webpages, platform-native posts, and Neusnet reviews.
+- `"content"` — any identifiable content, including external webpages, platform-native posts, and Neusnet posts.
 - `"user"` — a Neusnet user identity.
-- `"category"` — a category, including the root category.
-  
+- `"category"` — a category, including the root category and valid hash categories.
+
 The root target is represented by `target_type: "content"` and `target: ""`. It is the only content target represented by the empty string.
 
 **`target_hash`** — optional string. A cryptographic hash of the exact content payload being reviewed, expressed as `algorithm:hexdigest` (see Section 2.5). It is permitted only when `target_type` is `"content"` and the target has an identifiable content payload. It identifies the particular content snapshot the reviewer evaluated, but is not part of the review's identity or supersedence key.
 
-**`dimension`** — string. For a numerical rating, this is the normalized category name along which the target is being rated. The empty string `""` identifies the root category. For an independently identifiable comment-only contribution, it is a synthetic dimension identifier in the reserved comment namespace described in Section 2.2.
+**`dimension`** — string. This determines whether the review is a rating, tag, or post:
 
-**`value`** — required. A number in [-1, +1], or `null` to indicate that the current review expresses no numerical rating. Null may withdraw a previously issued numerical rating, but does not require the accompanying comment to be removed.
+- The empty string `""` identifies the root category and makes the review a rating.
+- A canonical ordinary category name makes the review a tag.
+- A synthetic identifier in the reserved `#` namespace makes the review a post.
 
-**`body`** — optional string. The text accompanying the review. It may provide evaluation, explanation, description, or conversational content. The body is plain text; its interpretation and presentation are client responsibilities.
+The root and hash forms are special category identifiers. They are not ordinary category names.
+
+**`value`** — required. A number in [-1, +1], or `null` to indicate that the current review expresses no numerical value. Null may withdraw a previously issued numerical value, but does not require the accompanying body to be removed.
+
+**`body`** — optional string. The text accompanying the review. It may explain a rating or tag, or constitute the content of a post. The body is plain text; its interpretation and presentation are client responsibilities.
+
+An active post must have a nonempty body. A later record may omit the body to withdraw the post while retaining its identity tuple and issuing a null value. A rating or tag may have a body, but that does not make it a post.
 
 **`timestamp`** — integer. Unix timestamp (seconds since epoch) at which this particular record was issued. Used to determine which record is current for a given reviewer-target-dimension tuple. It is not used as a recency weight in aggregation.
 
@@ -163,73 +183,87 @@ The tuple `(reviewer, target_type, target, dimension)` identifies the logical re
 
 A review record may be:
 
-| Form | Dimension | Value | Comment |
+| Form | Dimension | Value | Body |
 |---|---|---|---|
-| Rating only | Ordinary category | Numeric | Omitted |
-| Rating with commentary | Ordinary category | Numeric | Present |
-| Comment only | Synthetic comment identifier | `null` | Required and nonempty |
-| Comment retained after rating withdrawal | Ordinary category | `null` | Present |
-| Retraction or withdrawal of a contribution | Same dimension as the contribution | `null` | Omitted |
+| Rating | Root category | Numeric | Optional |
+| Tag | Ordinary category | Numeric | Optional |
+| Post | Hash category | Numeric or `null` | Required and nonempty while active |
+| Rating or tag with its numerical value withdrawn | Root or ordinary category | `null` | Optional; may be retained |
+| Withdrawal of a contribution | Same dimension as the contribution | `null` | Omitted |
 
-These examples describe common uses, not an exhaustive list of permitted combinations. A synthetic dimension is an identity namespace, not a mechanism for restricting which numerical values may be recorded there. Any numerical value in a synthetic dimension participates in the ordinary inference rules just like a value in any other dimension.
+These examples describe common uses, not an exhaustive list of permitted combinations.
 
-A review targeting the root target is a normal content-targeted review. It may contain a numerical rating, a comment, or both. It does not automatically cause other reviews of the root target to inherit its numerical value.
+A review targeting the root target is a normal content-targeted review. It may be a rating, tag, or post depending on its dimension. A post targeting the root target is an original opening post. A rating or tag targeting the root target is an ordinary numerical review of that target. None of these receives special inheritance or propagation.
 
-A null-valued record with a comment retains that comment as part of the current review while expressing no numerical rating. A later record may remove the comment while retaining the same tuple, thereby withdrawing the commentary too.
+A null-valued record with a body retains that body as part of the current review while expressing no numerical value. A later record may remove the body while retaining the same tuple, thereby withdrawing the text too.
 
-### 2.2 Comment-Only Reviews and Synthetic Dimensions
+### 2.2 Hash Categories and Posts
 
-A comment-only review has no numerical rating, but still needs a unique identity so that:
+A post has a body but does not use an ordinary category as its dimension. It needs a unique identity so that:
 
-- Multiple independent comments by one user on the same target can coexist.
-- An edit to one comment supersedes that comment rather than creating a new contribution.
-- Other reviews can target the comment as a specific contribution.
-- Comment-only reviews can serve as standalone opening posts or replies in discussions.
+- Multiple independent posts by one user on the same target can coexist.
+- An edit to one post supersedes that post rather than creating a new contribution.
+- Other reviews can target the post as a specific contribution.
+- Posts can serve as standalone opening contributions or replies in discussions.
+- A post can forward external content into Neusnet without requiring that content to be copied or hosted by Neusnet.
 
-To provide this identity without adding another field to the review tuple, independently identifiable comment-only reviews use a reserved synthetic dimension namespace.
+To provide this identity without adding another field to the review tuple, while avoiding multiple concurrent numerically-valued reviews of the same category, posts use a reserved **hash category** namespace.
 
-A synthetic comment dimension has this form:
+A hash category has this form:
 
 ```text
 #sha256:<lowercase-hex-digest>
 ```
 
-The digest is generated when the comment is first created:
+The digest is generated when the post is first created:
 
 ```text
 SHA-256(
-    UTF8("neusnet-comment-dimension-v1\0")
+    UTF8("neusnet-hash-category-v1\0")
     || UTF8(JCS({
          "reviewer": <reviewer>,
          "target_type": <target_type>,
          "target": <target>,
          "timestamp": <initial timestamp>,
-         "body": <initial comment>
+         "body": <initial body>
        }))
 )
 ```
 
 Where:
 
-- `timestamp` is the Unix timestamp in seconds from the initial review record that creates the comment.
-- `body` is the exact initial comment string encoded as represented in the JSON object, without Unicode normalization.
+- `timestamp` is the Unix timestamp in seconds from the initial review record that creates the post.
+- `body` is the exact initial body string encoded as represented in the JSON object, without Unicode normalization.
 - `JCS` is the JSON Canonicalization Scheme specified by [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785).
 - The SHA-256 digest is encoded as lowercase hexadecimal.
 
-The reviewer and target are included in the digest even though they are also part of the review identity tuple. This makes the synthetic dimension itself specific to the original contribution, rather than only to a piece of text published at a particular time.
+The reviewer and target are included in the digest even though they are also part of the review identity tuple. This makes the hash category itself specific to the original contribution, rather than only to a piece of text published at a particular time.
 
-The initial timestamp is used as a creation nonce. Two identical comments by the same reviewer on the same target created in the same second produce the same synthetic dimension and therefore the same logical review. They are treated as the same contribution rather than separate comments. This is intentional: such contributions are presumed to be duplicates.
+The initial timestamp is used as a creation nonce. Two identical posts by the same reviewer on the same target created in the same second produce the same hash category and therefore the same logical review. They are treated as the same contribution rather than separate posts. This is intentional: such contributions are presumed to be duplicates.
 
-The synthetic dimension is calculated only when the comment is first created. It is **not recalculated when the comment is edited**. Every subsequent record updating that same comment must retain the original synthetic dimension, even when the current comment text or timestamp differs from the initial values.
+The hash category is calculated only when the post is first created. It is **not recalculated when the post is edited**. Every subsequent record updating that same post must retain the original hash category, even when the current body text or timestamp differs from the initial values.
 
-The reserved prefix `#` cannot occur in a valid ordinary category identifier under the category normalization rules in Section 6. Clients can therefore recognize synthetic dimensions without confusing them with ordinary categories.
+The reserved prefix `#` cannot occur in a valid ordinary category identifier under the category normalization rules in Section 6. Clients can therefore recognize hash categories without confusing them with ordinary categories.
 
-Synthetic dimensions are not ordinary user-facing categories. Clients should not:
+Hash categories are not ordinary user-facing categories. Clients should not:
+
 - List them among the user's ordinary categories.
-- Present them as available category choices.
-- Treat them as ordinary category preferences or category filters.
+- Present them as available ordinary category choices.
+- Treat them as ordinary topic preferences or category filters.
 
-However, synthetic dimensions are valid dimension identifiers in the review graph. They are not excluded from the inference rules. If a numerical review uses a synthetic dimension, it participates in inference exactly as a numerical review using any other dimension.
+For posts whose target type is `"content"`, the target identifies the familiar composition action:
+
+| Target | Common action | Meaning |
+|---|---|---|
+| Root target (`""`) | New | An original Neusnet post |
+| Another Neusnet post's review identifier | Reply | A post in an existing Neusnet discussion |
+| External URI or supported content identifier | Forward | A post referring to external content |
+
+These action names are client-facing conventions, not additional wire-format fields. The protocol also permits a post to target a user or category, and clients may provide other ways to compose such contributions.
+
+A Forward post refers to its external target. It does not require copying the external content into Neusnet or transferring responsibility for hosting it. A client may retrieve and display a preview, subject to the external resource's availability and access restrictions.
+
+A rating or tag can also target a post's review identifier. Such a rating or tag is not itself a Reply post; only a review using a hash category is a post.
 
 ### 2.3 Review Identity and Supersedence
 
@@ -239,15 +273,15 @@ The logical identity of a review is the tuple:
 
 A new record with the same tuple supersedes the previous record for that review.
 
-This applies equally to numerical ratings, ratings with commentary, and comment-only reviews.
+This applies equally to ratings, tags, and posts.
 
 For example:
 
-- A user may edit a numerical rating by issuing a newer record with the same tuple and a different `value`.
-- A user may edit the comment accompanying a numerical rating by issuing a newer record with the same tuple and a different `body`.
-- A user may edit a comment-only review by issuing a newer record with the same tuple, retaining its synthetic dimension while changing its `body`.
-- A user may withdraw a numerical rating by issuing a newer record with `value: null` and the same tuple, optionally retaining its comment.
-- A user may withdraw the entire current contribution by issuing a newer record with `value: null`, omitting its comment, and retaining the same tuple.
+- A user may edit a rating by issuing a newer record with the same tuple and a different `value`.
+- A user may edit the body accompanying a rating or tag by issuing a newer record with the same tuple and a different `body`.
+- A user may edit a post by issuing a newer record with the same tuple, retaining its hash category while changing its `body`.
+- A user may withdraw a numerical value by issuing a newer record with `value: null` and the same tuple, optionally retaining its body.
+- A user may withdraw the entire current contribution by issuing a newer record with `value: null`, omitting its body, and retaining the same tuple.
 
 The comparison is based on `timestamp`:
 
@@ -255,31 +289,33 @@ The comparison is based on `timestamp`:
 - Equal timestamps do not establish an ordering.
 - A client may retain whichever equal-timestamp record it encountered first. Different clients may consequently disagree until the user issues a record with a clearly later timestamp.
 
-Records are taken whole. A newer record replaces the previous record entirely; fields are not merged. For example, if a newer record omits a previously present comment, that comment is no longer part of the current review.
+Records are taken whole. A newer record replaces the previous record entirely; fields are not merged. For example, if a newer record omits a previously present body, that body is no longer part of the current review.
 
-For an initial record, the timestamp is also the creation time used to generate a synthetic comment dimension, if applicable. Subsequent records retain the same dimension but use a new timestamp. There is no separate stored creation timestamp.
+For an initial post record, the timestamp is also the creation time used to generate its hash category. Subsequent records retain the same dimension but use a new timestamp. There is no separate stored creation timestamp.
 
 There are therefore three relevant states for a given tuple:
 
 1. **No record:** the reviewer has not issued a review for this tuple.
-2. **Active review:** the current record contains a numerical value, a comment, or both.
-3. **No active contribution:** the current record has `value: null` and no comment.
+2. **Active review:** the current record contains a numerical value, a body, or both. An active post must have a nonempty body.
+3. **No active contribution:** the current record has `value: null` and no body.
 
-A null-valued record with a comment is an active comment-bearing review, even though it supplies no numerical rating. A null-valued record without a comment supplies no active rating or comment, but is retained as the newest known state so that older content is not inadvertently resurrected.
+A null-valued record with a body is an active review, even though it supplies no numerical rating. If its dimension is the root category, it is a rating with retained text; if its dimension is an ordinary category, it is a tag with retained text; if its dimension is a hash category, it is a post.
+
+A null-valued record without a body supplies no active rating, tag, or post, but is retained as the newest known state so that older content is not inadvertently resurrected.
 
 Historical superseded records may be retained for auditing or recovery, but only the newest known record determines the current review. The normative default is to share and request only the newest known record for each tuple.
 
-Only current reviews with a non-null numeric value form rating triangles for inference and aggregation. A null-valued record does not form a triangle, whether or not it retains a comment.
+Only current reviews with a non-null numeric value form rating triangles for inference and aggregation. A null-valued record does not form a triangle, whether or not it retains a body.
 
 ### 2.4 Visibility and Privacy
 
 Visibility determines whether a record may be distributed; it does not change the record's timestamp precedence.
 
-A private review affects only the issuing user's local graph and calculations. It is not shared with peers. This applies equally to private numeric reviews, private comment-only reviews, and private records that withdraw earlier content.
+A private review affects only the issuing user's local graph and calculations. It is not shared with peers. This applies equally to private ratings, private tags, private posts, and private records that withdraw earlier content.
 
 A user's private numerical reviews may affect inferred relationships, derivations, and aggregates in that user's local graph. Those derived results must also remain private: clients must not transmit inferred relationships, derived rating triangles, derivation results, or aggregates that depend on private reviews.
 
-Private comments must likewise not be transmitted, including through cached review collections, indexes, or discussion feeds.
+Private post bodies must likewise not be transmitted, including through cached review collections, indexes, or discussion feeds.
 
 Peers exchange original signed review records, not computed aggregates or inferred relationships. Each peer computes its own graph and derived results from the records it has received.
 
@@ -289,11 +325,11 @@ Consequently:
 
 - A newer private record suppresses future sharing of the earlier public record.
 - Peers that already received the earlier public record may continue using it until they receive a newer public record.
-- A private null-valued record that withdraws a previously public numerical rating or comment does not notify peers that it was withdrawn.
-- To publicly withdraw a previously published numerical rating or comment, the user must issue a public record with `value: null`, retaining or omitting the comment according to what they wish to keep.
+- A private null-valued record that withdraws a previously public numerical value or body does not notify peers that it was withdrawn.
+- To publicly withdraw a previously published numerical value or body, the user must issue a public record with `value: null`, retaining or omitting the body according to what they wish to keep.
 - To make a review public again after a newer private record, the user must issue a new, later record with public visibility.
 
-A public null-valued record informs peers that the current review no longer includes the withdrawn numerical value and/or comment. Conforming clients must prefer it over an older active record once received. There is no guarantee that every peer will receive the update, or that peers will erase historical copies.
+A public null-valued record informs peers that the current review no longer includes the withdrawn numerical value and/or body. Conforming clients must prefer it over an older active record once received. There is no guarantee that every peer will receive the update, or that peers will erase historical copies.
 
 Visibility controls distribution, not precedence. A public record does not take precedence over a newer private record merely because it is public.
 
@@ -324,7 +360,7 @@ For a review that itself is the target, `target_hash` may identify a particular 
 
 ### 2.6 Review Identifiers and Reviews of Reviews
 
-A review can itself be the target of another review. This allows comments, replies, ratings, and further discussion to form a directed graph of reviews.
+A review can itself be the target of another review. This allows ratings, tags, posts, replies, and further discussion to form a directed graph of reviews.
 
 Every logical review has a deterministic identifier derived from its identity tuple:
 
@@ -350,18 +386,18 @@ SHA-256(
 
 The target type of a review referencing another review is `"content"`, and its `target` is the target review's derived identifier. A review is content, not a separate target entity type.
 
-Because the review identifier depends on the logical identity tuple rather than the contents of a particular record, it remains unchanged when a review is edited or superseded. Replies and ratings of that review therefore remain attached to the same logical contribution even as its current value or comment changes.
+Because the review identifier depends on the logical identity tuple rather than the contents of a particular record, it remains unchanged when a review is edited or superseded. Replies and ratings of that review therefore remain attached to the same logical contribution even as its current value or body changes.
 
-For example, if Alice creates a comment-only review of a webpage, its identifier is derived from:
+For example, if Alice creates a post targeting a webpage, its identifier is derived from:
 
 - Alice's user identifier.
 - Target type `"content"`.
 - The webpage's identifier.
-- The synthetic comment dimension.
+- The hash category generated for the post.
 
-Bob can then issue a review with target type `"content"` and that derived identifier as its target. If Alice later edits her original comment, Bob's reply still points to the same logical review.
+Bob can then issue a review with target type `"content"` and that derived identifier as its target. If Alice later edits her post, Bob's review still points to the same logical contribution.
 
-A standalone opening post is similarly addressable. It uses the root target, represented by `target_type: "content"` and `target: ""`, and its synthetic dimension. Other users reply to its derived review identifier.
+An original opening post is similarly addressable. It uses the root target, represented by `target_type: "content"` and `target: ""`, and its hash category. Other users can reply to its derived review identifier.
 
 The review identifier is a logical identifier, not a content hash of the latest signed record. Each superseding record is still independently signed and may have its own content-addressed transport representation.
 
@@ -394,11 +430,11 @@ Likewise:
 
 `R(Alice, philosophy, important; +0.7)`
 
-means Alice rates the category `philosophy` +0.7 in `important`.
+means Alice evaluates the category `philosophy` +0.7 in the dimension `important`.
 
-A valid rating triangle always has one reviewer role, one target role, and one dimension role. The reviewer is always a user, the dimension is normally a category, and the target may be content, a user, or a category.
+A valid rating triangle always has one reviewer role, one target role, and one dimension role. The reviewer is always a user, the dimension is always a category, and the target may be content, a user, or a category.
 
-Only reviews with a non-null numeric `value` create rating triangles. A null-valued review does not create a numerical relationship, whether or not it contains a comment.
+Only reviews with a non-null numeric `value` create rating triangles. A null-valued review does not create a numerical relationship, whether or not it contains a body.
 
 The role of an entity in a triangle matters. Two triangles sharing the same entity identifiers do not necessarily form a valid inference: the roles those entities occupy must also match one of the inference rules below.
 
@@ -438,7 +474,7 @@ The inferred relationship is bidirectional because the two ratings establish agr
 - Opposing ratings imply negative affinity.
 - The magnitude reflects the degree of agreement or disagreement.
 
-For example, two users who both rate a review positively in `philosophy` exhibit positive affinity in that category. If one rates it positively and the other negatively, the implied affinity is negative.
+For example, two users who both rate a post positively in `philosophy` exhibit positive affinity in that category. If one rates it positively and the other negatively, the implied affinity is negative.
 
 An inferred user relationship remains associated with the category in which the shared ratings occurred. It is not an unconditional relationship that must apply equally in every category.
 
@@ -491,7 +527,7 @@ R(u1, t, d; a × b)
 
 This inference is directed. It transfers the second user's rating to the first user, weighted by the first user's relationship to the second user.
 
-For example, if Alice rates Bob positively in `philosophy`, and Bob rates a review positively in `philosophy`, Alice receives a positive inferred rating of that review in `philosophy`.
+For example, if Alice rates Bob positively in `philosophy`, and Bob rates a post positively in `philosophy`, Alice receives a positive inferred rating of that post in `philosophy`.
 
 The reverse inference does not follow automatically.
 
@@ -516,7 +552,7 @@ R(r, t, c2; a × b)
 
 This inference is directed. A relationship from `c1` to `c2` permits propagation from `c1` into `c2`; it does not automatically permit propagation in the reverse direction.
 
-For example, if Alice rates a review positively in `philosophy` and rates `philosophy` positively in `important`, Alice receives a positive inferred rating of that review in `important`.
+For example, if Alice rates a post positively in `philosophy` and rates `philosophy` positively in `important`, Alice receives a positive inferred rating of that post in `important`.
 
 The reverse inference does not follow automatically.
 
@@ -524,7 +560,7 @@ The category relationship may be explicit or inferred through Rule 2. In either 
 
 The root category participates in this rule like any other category. For example, a positive rating of `philosophy` in the root category can carry positive ratings in `philosophy` into the root category. This is how a general preference for a category can influence the global visibility of targets associated with it.
 
-### 3.3 No Other Pairwise Inferences
+#### No Other Pairwise Inferences
 
 The four rules in §3.2 are exhaustive. Two rating triangles do not imply an additional rating merely because they share two entities or because the remaining vertices could be arranged into a structurally valid rating triangle.
 
@@ -574,7 +610,7 @@ More generally:
 
 These restrictions prevent unsupported substitutions of one role for another. The user who issued a review, the target being reviewed, and the category in which it is rated are not interchangeable.
 
-### 3.4 Strength of Inferences
+### 3.3 Strength of Inferences
 
 For every inference in §3.2, the inferred strength is the product of the strengths of the two input triangles.
 
@@ -598,13 +634,13 @@ A negative relationship reverses the sign of the subsequent contribution. Two ne
 
 A zero-strength inferred triangle remains structurally valid and can participate in further inferences. Any derivation depending on it has strength zero. Such a derivation still counts as a contribution during aggregation, as specified in Section 5.
 
-### 3.5 No Automatic Self-Rating
+### 3.4 No Automatic Self-Rating
 
-A review is an explicit contribution made by its reviewer. The protocol does not automatically create a rating triangle between a reviewer and a review they issue, nor does it automatically assign a category or numerical value to a comment-only review.
+A review is an explicit contribution made by its reviewer. The protocol does not automatically create a rating triangle between a reviewer and a post they issue, nor does it automatically assign a category or numerical value to a post.
 
-A user may explicitly rate their own review or any other review. That is an ordinary review record and participates in inference and aggregation exactly like any other rating.
+A user may explicitly rate their own post or any other review, and clients may facilitate the issuance of such ratings immediately upon submission of the post. But that is an ordinary review record and participates in inference and aggregation exactly like any other rating.
 
-A comment-only review does not create an automatic graph relationship merely because it has a reviewer, target, and comment. Its content can be rated by other users through separate reviews.
+A post with a null value does not create an automatic graph relationship merely because it has a reviewer, target, and body. Its content can be rated by other users through separate reviews.
 
 ---
 
@@ -658,7 +694,7 @@ A derivation must be acyclic: no inference may depend, directly or indirectly, o
 
 The same original review record may support multiple branches of a derivation. Shared evidence is not deduplicated merely because it appears in more than one branch. If a record's strength contributes to two separate input branches that are subsequently combined, its strength is multiplied into the resulting strength through both branches.
 
-For example, if one original review is used in two distinct inference branches, and those branches are later combined, the shared review's strength may occur twice in the product. This is intentional: the review has played two distinct inferential roles in the derivation.
+For example, if one original review is used in two distinct inference branches, and those branches are later combined, the shared review's strength may occur twice in the product. This is intentional: the review has played two distinct inferential roles.
 
 A derivation is distinct when its underlying evidence and sequence of inference applications produce a distinct valid derivation graph. Swapping the operands of a symmetric inference rule does not create an additional derivation.
 
@@ -710,9 +746,7 @@ A derivation whose strength is zero remains a valid derivation and contributes o
 
 A null-valued review is different. It supplies no numerical rating. It does not form a triangle, cannot be used as an input to inference, and cannot support a derivation.
 
-If a newer null-valued record supersedes an earlier numeric record, the earlier triangle is no longer part of the current graph.
-
-A comment-only review likewise does not form a triangle. It may be targeted and discussed, but its comment does not by itself contribute numerical evidence to the trust graph.
+A rating or tag with a null value likewise does not form a triangle, even if it retains a body.
 
 ### 4.7 No Transmission of Derived Graph Data
 
@@ -1054,7 +1088,6 @@ The root category also permits general ratings of users and content:
 - A positive root rating of content directly contributes positive evidence toward its global visibility.
 - A negative root rating of content directly contributes negative evidence toward its global visibility.
 
-
 These are all ordinary ratings and inferences. No separate global trust, vote, or category-filter mechanism is required.
 
 Because category preferences are expressed as ordinary ratings in the root category, they can be shared and discovered through the same network and trust graph as other reviews. They are not limited to a user's private client configuration.
@@ -1067,15 +1100,17 @@ A client may provide interfaces for users to discover, rate, and adjust categori
 
 ### 6.1 Category Identifiers
 
-Categories are identified by normalized strings. The normalized identifier is globally shared: two users referring to the same normalized name refer to the same category, even if they intended different meanings or use the word differently.
+Ordinary categories are identified by normalized strings. The normalized identifier is globally shared: two users referring to the same normalized name refer to the same category, even if they intended different meanings or use the word differently.
 
-Categories have no owners, creators with privileged control, authoritative definitions, or registration process. A category is simply the string used to refer to it. It becomes known to a client when a valid review record references it as a target or dimension.
+Categories have no owners, creators with privileged control, authoritative definitions, or registration process. An ordinary category is simply the string used to refer to it. It becomes known to a client when a valid review record references it as a target or dimension.
 
 There is no protocol-level alias, translation, or competing-definition mechanism. Users who disagree about whether a category applies to something may express that disagreement through their own reviews.
 
 The empty string `""` is the unique root category identifier. It is the sole exception to the ordinary category normalization rules requiring a nonempty canonical identifier. It does not require a separate creation or registration process; it is simply the unique empty string, with the special root-category semantics defined in this specification.
 
-The reserved synthetic comment namespace is not an ordinary category namespace. Synthetic dimensions are generated according to Section 2.2, but are valid dimension identifiers and participate in the inference rules in the same way as ordinary category identifiers.
+The reserved hash-category namespace is not an ordinary category namespace. Hash categories are generated according to Section 2.2.
+
+Hash categories are not ordinary user-facing topic categories. Clients should not present them as user-created topical categories or offer them as ordinary category choices.
 
 ### 6.2 Canonical Form
 
@@ -1106,13 +1141,13 @@ Examples of intended normalization include:
 
 The empty string is valid only as the root category identifier. An ordinary category identifier that cannot be normalized to a valid canonical form must be rejected.
 
-The synthetic comment namespace is exactly the reserved `#sha256:` prefix followed by a lowercase 64-character hexadecimal digest. It is never a valid ordinary category identifier.
+The hash-category namespace is exactly the reserved `#` prefix followed by the hash function used (e.g. `sha256`), a colon (`:`), and a lowercase 64-character hexadecimal digest. It is never a valid ordinary category identifier.
 
 ### 6.3 Unicode Version Compatibility
 
 Category normalization depends on Unicode normalization and case-folding data. The protocol does not include a Unicode-version field in individual review records.
 
-Clients must validate category identifiers using a Unicode version they support. A client may accept an identifier if it can establish that the identifier is canonical under a supported version.
+Clients must validate ordinary category identifiers using a Unicode version they support. A client may accept an identifier if it can establish that the identifier is canonical under a supported version.
 
 If a client cannot validate an identifier under any Unicode version it supports, it must reject the record rather than store or forward an unvalidated category identifier.
 
@@ -1120,7 +1155,7 @@ Clients must not silently rewrite a received record's dimension category identif
 
 Consequently, older clients may reject identifiers that use characters or normalization behavior introduced in newer Unicode versions, while newer clients may be able to validate, retain, and share those records. This compatibility limitation does not require every client to adopt a single Unicode version in advance.
 
-The empty string root identifier is not affected by Unicode normalization or case folding. Synthetic comment dimensions are validated according to their reserved format, not the ordinary category normalization procedure.
+The empty string root identifier is not affected by Unicode normalization or case folding. Hash categories are validated according to their reserved format, not the ordinary category normalization procedure.
 
 ### 6.4 Canonical Record Values
 
@@ -1130,7 +1165,7 @@ Receivers must validate canonical identifiers and reject noncanonical values rat
 
 The empty string is valid as the root dimension and must be preserved exactly.
 
-A synthetic comment dimension is valid only if it conforms to the reserved format in Section 2.2. It must not be interpreted as an ordinary category. It may nevertheless participate in inference as a dimension identifier.
+A hash category is valid only if it conforms to the reserved format in Section 2.2.
 
 ### 6.5 No Encoded Hierarchy
 
@@ -1166,7 +1201,7 @@ No batch or transport representation may contain a record with `public: false`. 
 
 ## 8. Open Questions
 
-**8.1 Comment formatting.** The protocol defines `body` as plain text. Client conventions for formatting, links, line breaks, and other presentation features can be refined through implementation experience. Clients should not assume that a comment contains safe HTML or other executable markup.
+**8.1 Body formatting.** The protocol defines `body` as plain text. Client conventions for formatting, links, line breaks, and other presentation features can be refined through implementation experience. Clients should not assume that a body contains safe HTML or other executable markup.
 
 **8.2 Category input normalization.** The canonical category format is specified in Section 6. Clients may provide convenient user-facing transformations of punctuation where the intended word boundaries are clear. Further implementation experience may help refine recommended input behavior without changing the canonical wire format.
 
