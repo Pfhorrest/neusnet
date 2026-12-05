@@ -38,6 +38,8 @@ The dimension determines whether a review is a rating, tag, or post. The presenc
 
 A body accompanying a rating or tag does not turn that rating or tag into a post. It remains text belonging to that individual review.
 
+A body can be plain text or HTML. HTML permits a post to combine textual content with references to separately hosted media, such as images, audio, or video. The signed body contains the markup and resource identifiers; the referenced media payloads need not be included in the review record.
+
 A numerical rating value expresses the degree to which the reviewer evaluates or associates the target with the relevant category. Ratings in the root category provide general evaluation. Tags in ordinary categories provide more specific organization and association.
 
 A post may target any eligible entity. When its target is content, three common cases correspond to familiar composition actions:
@@ -135,6 +137,7 @@ A review record is a signed data structure representing one user's current or hi
   "dimension":     "<root category | normalized category | hash category>",
   "value":         <number in [-1, +1] | null>,
   "body":          "<text>",
+  "body_format":   "<text/plain | text/html>",
   "timestamp":     <unix timestamp, integer seconds>,
   "public":        <boolean>,
   "signature":     "<cryptographic signature over all other fields>"
@@ -169,9 +172,18 @@ The root and hash forms are special category identifiers. They are not ordinary 
 
 **`value`** — required. A number in [-1, +1], or `null` to indicate that the current review expresses no numerical value. Null may withdraw a previously issued numerical value, but does not require the accompanying body to be removed.
 
-**`body`** — optional string. The text accompanying the review. It may explain a rating or tag, or constitute the content of a post. The body is plain text; its interpretation and presentation are client responsibilities.
+**`body`** — optional string. The text accompanying the review. It may explain a rating or tag, or constitute the content of a post. Its format is specified by `body_format` below.
 
 An active post must have a nonempty body. A later record may omit the body to withdraw the post while retaining its identity tuple and issuing a null value. A rating or tag may have a body, but that does not make it a post.
+
+**`body_format`** — optional string. Identifies how the `body` is to be interpreted. The defined values are:
+
+- `"text/plain"` — plain text. This is the default when `body_format` is omitted.
+- `"text/html"` — HTML markup.
+
+The field must be omitted when `body` is absent. A client that does not support a particular body format must not interpret it as another format or execute it as active content. It may preserve and forward a signed record with an unsupported body format without rendering that body.
+
+An explicit `"text/plain"` value has the same meaning as omitting `body_format`. Clients should normally omit the field for plain-text bodies.
 
 **`timestamp`** — integer. Unix timestamp (seconds since epoch) at which this particular record was issued. Used to determine which record is current for a given reviewer-target-dimension tuple. It is not used as a recency weight in aggregation.
 
@@ -234,14 +246,16 @@ Where:
 
 - `timestamp` is the Unix timestamp in seconds from the initial review record that creates the post.
 - `body` is the exact initial body string encoded as represented in the JSON object, without Unicode normalization.
+- `body_format` defaults to `"text/plain"` when omitted.
+- When the initial body format is `"text/html"`, the JCS object used for this hash calculation also includes `"body_format": "text/html"`. For the default plain-text format, the field is omitted from the hash input, preserving the existing derivation for plain-text posts.
 - `JCS` is the JSON Canonicalization Scheme specified by [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785).
 - The SHA-256 digest is encoded as lowercase hexadecimal.
 
 The reviewer and target are included in the digest even though they are also part of the review identity tuple. This makes the hash category itself specific to the original contribution, rather than only to a piece of text published at a particular time.
 
-The initial timestamp is used as a creation nonce. Two identical posts by the same reviewer on the same target created in the same second produce the same hash category and therefore the same logical review. They are treated as the same contribution rather than separate posts. This is intentional: such contributions are presumed to be duplicates.
+The initial timestamp is used as a creation nonce. Two identical posts by the same reviewer on the same target, with the same body format, created in the same second produce the same hash category and therefore the same logical review. They are treated as the same contribution rather than separate posts. This is intentional: such contributions are presumed to be duplicates.
 
-The hash category is calculated only when the post is first created. It is **not recalculated when the post is edited**. Every subsequent record updating that same post must retain the original hash category, even when the current body text or timestamp differs from the initial values.
+The hash category is calculated only when the post is first created. It is **not recalculated when the post is edited**. Every subsequent record updating that same post must retain the original hash category, even when the current body text, body format, or timestamp differs from the initial values.
 
 The reserved prefix `#` cannot occur in a valid ordinary category identifier under the category normalization rules in Section 6. Clients can therefore recognize hash categories without confusing them with ordinary categories.
 
@@ -279,7 +293,8 @@ For example:
 
 - A user may edit a rating by issuing a newer record with the same tuple and a different `value`.
 - A user may edit the body accompanying a rating or tag by issuing a newer record with the same tuple and a different `body`.
-- A user may edit a post by issuing a newer record with the same tuple, retaining its hash category while changing its `body`.
+- A user may change the format of the body accompanying a rating or tag by issuing a newer record with the same tuple and a different `body_format`.
+- A user may edit a post by issuing a newer record with the same tuple, retaining its hash category while changing its `body` or `body_format`.
 - A user may withdraw a numerical value by issuing a newer record with `value: null` and the same tuple, optionally retaining its body.
 - A user may withdraw the entire current contribution by issuing a newer record with `value: null`, omitting its body, and retaining the same tuple.
 
@@ -289,7 +304,7 @@ The comparison is based on `timestamp`:
 - Equal timestamps do not establish an ordering.
 - A client may retain whichever equal-timestamp record it encountered first. Different clients may consequently disagree until the user issues a record with a clearly later timestamp.
 
-Records are taken whole. A newer record replaces the previous record entirely; fields are not merged. For example, if a newer record omits a previously present body, that body is no longer part of the current review.
+Records are taken whole. A newer record replaces the previous record entirely; fields are not merged. For example, if a newer record omits a previously present body, that body is no longer part of the current review. If a newer record omits `body_format`, the body is interpreted as plain text.
 
 For an initial post record, the timestamp is also the creation time used to generate its hash category. Subsequent records retain the same dimension but use a new timestamp. There is no separate stored creation timestamp.
 
@@ -315,7 +330,7 @@ A private review affects only the issuing user's local graph and calculations. I
 
 A user's private numerical reviews may affect inferred relationships, derivations, and aggregates in that user's local graph. Those derived results must also remain private: clients must not transmit inferred relationships, derived rating triangles, derivation results, or aggregates that depend on private reviews.
 
-Private post bodies must likewise not be transmitted, including through cached review collections, indexes, or discussion feeds.
+Private post bodies and their embedded resource references must likewise not be transmitted, including through cached review collections, indexes, or discussion feeds. Clients should also avoid retrieving embedded private media in ways that disclose private content or activity to third parties without the user's knowledge.
 
 Peers exchange original signed review records, not computed aggregates or inferred relationships. Each peer computes its own graph and derived results from the records it has received.
 
@@ -358,6 +373,8 @@ A target hash is an assertion by the reviewer about the content they encountered
 
 For a review that itself is the target, `target_hash` may identify a particular signed record representing that review. The target identifier still identifies the logical review across its successive records; the hash identifies the particular record or snapshot being evaluated. The root target has no content payload and therefore has no applicable target hash.
 
+A `target_hash` applies only to the review's target. It does not automatically identify or verify media resources referenced from an HTML body. Such resources should use their own content-addressed identifiers or other independently verifiable references where appropriate.
+
 ### 2.6 Review Identifiers and Reviews of Reviews
 
 A review can itself be the target of another review. This allows ratings, tags, posts, replies, and further discussion to form a directed graph of reviews.
@@ -382,11 +399,11 @@ SHA-256(
 )
 ```
 
-`JCS` is the JSON Canonicalization Scheme specified by [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785). The object contains exactly the four identity fields shown. The `target_hash`, `value`, `body`, `timestamp`, `public`, and `signature` fields are not included.
+`JCS` is the JSON Canonicalization Scheme specified by [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785). The object contains exactly the four identity fields shown. The `target_hash`, `value`, `body`, `body_format`, `timestamp`, `public`, and `signature` fields are not included.
 
 The target type of a review referencing another review is `"content"`, and its `target` is the target review's derived identifier. A review is content, not a separate target entity type.
 
-Because the review identifier depends on the logical identity tuple rather than the contents of a particular record, it remains unchanged when a review is edited or superseded. Replies and ratings of that review therefore remain attached to the same logical contribution even as its current value or body changes.
+Because the review identifier depends on the logical identity tuple rather than the contents of a particular record, it remains unchanged when a review is edited or superseded. Replies and ratings of that review therefore remain attached to the same logical contribution even as its current value, body, or body format changes.
 
 For example, if Alice creates a post targeting a webpage, its identifier is derived from:
 
@@ -402,6 +419,55 @@ An original opening post is similarly addressable. It uses the root target, repr
 The review identifier is a logical identifier, not a content hash of the latest signed record. Each superseding record is still independently signed and may have its own content-addressed transport representation.
 
 Clients must reject a review that directly targets itself. The protocol does not define a mechanism for creating cyclic review-target relationships.
+
+### 2.7 Body Formats and HTML
+
+The `body` field contains the text accompanying a review or the content of a post. Its format is indicated by `body_format` as specified in §2.1.
+
+If `body_format` is omitted, the body is plain text. The protocol also defines `text/html` for bodies that contain HTML markup.
+
+The body is part of the signed review record. Its exact string representation, including markup and URI references, is covered by the review signature. The protocol does not require clients to normalize, rewrite, or canonicalize HTML before signing or verifying the record.
+
+#### Plain text
+
+Plain-text bodies are suitable for ordinary explanations, comments, descriptions, and posts. Clients may apply their own presentation conventions for line breaks, links, and other formatting, but must not interpret plain text as executable markup.
+
+#### HTML
+
+An HTML body can combine text and media references in one post. For example, it may contain:
+
+- Text and headings.
+- Links to external resources.
+- Images referenced with `<img>` or responsive-image markup using `<picture>` and `<source>`.
+- Audio or video elements containing one or more `<source>` references.
+- Captions and other associated media resources.
+
+The HTML is part of the Neusnet post, while the referenced media payloads may remain hosted independently. A post can therefore present text and media together without storing large media files inside the signed review record.
+
+An HTML body may contain multiple alternative references to the same media resource. For example, a video may offer an IPFS reference and an HTTPS reference, or multiple formats through standard `<source>` elements. This lets clients use the source best suited to their retrieval capabilities and the user's environment.
+
+The protocol does not guarantee that every browser can resolve every URI scheme used in an HTML body. For example, `ipfs://` references require an IPFS-aware protocol handler, client resolver, or gateway; BitTorrent magnet URIs require a BitTorrent-capable resolver. A Neusnet client may provide these capabilities or leave unsupported references available as links.
+
+HTML's media-source selection features can help clients choose among supported formats and media variants. They are not a universal guarantee that a failed network request will fall back to another mirror. Clients may provide additional URI-resolution and retry behavior where useful.
+
+#### Safe rendering
+
+HTML bodies are untrusted input, even when their signatures are valid. The signature establishes the identity of the reviewer; it does not establish that the HTML is safe to execute or render without restriction.
+
+Clients that render HTML must sanitize it and apply a restricted rendering policy. At a minimum, they should:
+
+- Remove or disable scripts and event-handler attributes.
+- Disable forms and other active content that can perform actions.
+- Prevent untrusted HTML from accessing the client application's privileged context.
+- Restrict embedded frames, objects, and other active embedded content.
+- Provide user control over remote resource loading, especially when loading a resource could disclose the user's IP address, browsing activity, or other information.
+- Resolve non-HTTP resource schemes only through explicitly supported handlers.
+
+A client may support a safe subset of HTML rather than every feature of the HTML standard. It should preserve the original signed body separately from any sanitized or transformed representation used for display.
+
+Sanitization must not rewrite the signed record itself. The original body and its `body_format` remain the values covered by the signature. A client applies its rendering policy after verifying the record.
+
+A client that does not support HTML may preserve and forward the signed record without rendering its body. It must not silently display HTML markup as though it were plain text or execute it as active content.
 
 ---
 
@@ -1201,7 +1267,7 @@ No batch or transport representation may contain a record with `public: false`. 
 
 ## 8. Open Questions
 
-**8.1 Body formatting.** The protocol defines `body` as plain text. Client conventions for formatting, links, line breaks, and other presentation features can be refined through implementation experience. Clients should not assume that a body contains safe HTML or other executable markup.
+**8.1 HTML rendering profile.** The protocol permits `text/html` bodies, but does not prescribe one complete sanitization allowlist or rendering sandbox. Clients will need to converge on safe defaults for supported HTML elements, media sources, styles, link behavior, and remote resource loading. Clients should not assume that a signed HTML body is safe to render without sanitization.
 
 **8.2 Category input normalization.** The canonical category format is specified in Section 6. Clients may provide convenient user-facing transformations of punctuation where the intended word boundaries are clear. Further implementation experience may help refine recommended input behavior without changing the canonical wire format.
 

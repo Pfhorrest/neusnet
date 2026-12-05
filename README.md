@@ -24,6 +24,8 @@ Every review has a reviewer, a target, and a dimension. The dimension determines
 
 A rating evaluates its target in a general sense. A tag associates its target with a particular category. A post carries a body of its own and can begin or continue a discussion. Ratings and tags may also include explanatory text, but that text remains part of the rating or tag; it does not turn the contribution into a post.
 
+Post bodies can be plain text or HTML. HTML allows a post to combine textual content with embedded media hosted separately, such as images, audio, or video. A post can therefore contain media as part of its own presentation, or instead target an existing external resource and comment on it.
+
 Posts use three natural composition actions, depending on what they target:
 
 | Target | Action | Result |
@@ -93,7 +95,7 @@ Categories are freeform. Neusnet does not impose a fixed vocabulary or a hierarc
 
 ### Posts: Discussion
 
-A review in a unique **hash category** is a **post**. Its `body` contains the post's text. The hash category gives the post a unique identity, allowing multiple posts by the same reviewer about the same target to coexist.
+A review in a unique **hash category** is a **post**. Its `body` contains the post's content. The hash category gives the post a unique identity, allowing multiple posts by the same reviewer about the same target to coexist.
 
 A post can target:
 
@@ -115,7 +117,7 @@ Each user maintains a collection of signed reviews. Public reviews may be shared
 
 The graph contains three kinds of entities:
 
-- **Users**, who issue reviews and can themselves by reviewed.
+- **Users**, who issue reviews and can themselves be reviewed.
 - **Content**, which can be reviewed, including Neusnet posts and external resources.
 - **Categories**, which can be used as review dimensions and can themselves be reviewed.
 
@@ -196,13 +198,13 @@ A natural client interface for this model is a three-column view:
 
 - **Categories:** A navigable list of categories, initially sorted by the user's aggregate ratings of categories in the root dimension. Expanding a category shows other categories the user rates in that category, again ranked by their aggregate ratings there. For example, a highly rated `important` category might contain `philosophy` near the top, which in turn might contain `epistemology`.
 - **Users:** A list of users sorted by their aggregate ratings in the currently selected category. Expanding a user shows the users that person rates in that same category. For example, the current user's most trusted person in `cats` might be Alice, and Alice's most highly rated person in `cats` might be Bob.
-- **Content:** A feed of Neusnet posts, filtered by the root-dimension threshold and the selected category and user paths. A post should meet the selected threshold along all active category and user paths, so the reader can combine topic preferences with a chosen chain of trusted curators.
+- **Content:** A feed of Neusnet posts and other content, filtered by the root-dimension threshold and the selected category and user paths. A post or content item should meet the selected threshold along all active category and user paths, so the reader can combine topic preferences with a chosen chain of trusted curators.
 
 The category and user columns are navigators through graph relationships, not literal taxonomies or ownership structures. A category or user can appear under multiple paths, and graph relationships can contain cycles. Clients should therefore present selections as breadcrumb trails and avoid endlessly expanding an entity that already appears on the current path.
 
 The content feed should distinguish a post's overall rating from its tags. Each post can display one aggregate rating in the root dimension, calculated from the current viewer's graph, alongside its associated ordinary-category tags. Opening a post's details should allow the user to inspect the individual rating and tag reviews contributing to those displays, including any explanatory `body` text they contain. The bodies of ratings and tags should not be automatically promoted into separate feed posts.
 
-This interface replaces the need for separate channel and buddy-list concepts. Categories provide topic navigation; ratings of users provide trusted-curator navigation; the content column shows the posts that meet the reader's chosen criteria. A client may offer other arrangements, but the underlying operations remain ordinary ratings, tags, and posts.
+This interface replaces the need for separate channel and buddy-list concepts. Categories provide topic navigation; ratings of users provide trusted-curator navigation; the content column shows the posts and other content that meet the reader's chosen criteria. A client may offer other arrangements, but the underlying operations remain ordinary ratings, tags, and posts.
 
 ---
 
@@ -225,8 +227,8 @@ Neusnet was originally conceived as an alternative decentralized discussion plat
 A user does not have to migrate their online life to Neusnet to begin using it. They can start by reviewing things they already encounter:
 
 - A browser extension can let them rate, tag, or comment on any webpage.
-- A client integration can let them rate, tag, or forward posts on existing social platforms.
-- A user can organize articles, videos, and other resources through categories.
+- An integrated social-platform client can apply a personal trust graph to native content and show Neusnet ratings, tags, and posts alongside it.
+- A newsreader or feed reader can apply the same curation to Usenet articles or RSS/Atom entries.
 - Reviews can be shared with other Neusnet users, whose trust graphs can incorporate them.
 - Those same users can create posts and replies, building discussions around material that remains hosted elsewhere.
 
@@ -240,13 +242,13 @@ It also creates a natural incentive for existing platforms and clients to integr
 
 ---
 
-## Architecture: Separable Layers
+## Architecture: Separable Components
 
 Neusnet is designed as a set of separable components, each of which can in principle be swapped out for alternatives. This is deliberate: the project's ideas should be able to interoperate with other decentralized systems, not compete with them.
 
 ### Reviews
 
-The review protocol is the central component. A review is a signed record identifying its reviewer, target, dimension, optional numerical value, optional body text, timestamp, and visibility.
+The review protocol is the central component. A review is a signed record identifying its reviewer, target, dimension, optional numerical value, optional body text and body format, timestamp, and visibility.
 
 The dimension determines whether a review functions as a rating, tag, or post. Each record is signed by the reviewer's private key, making changes detectable and tying the record to that identity. Records may be marked public (shared with peers and used in others' graph calculations) or private (intended to remain local and used only in the owner's view). This can let users make sensitive reviews — political, personal, or adult — without publishing the reviews themselves. It does not, however, hide the fact that the user fetched the content; see [Design Goals and Limits](#design-goals-and-limits).
 
@@ -272,58 +274,21 @@ Clients can display that status inline in the user browser, alongside the rating
 
 ### Content Hosting and Distribution
 
-This component is **deliberately hosting-agnostic**. Review records identify and discuss targets without requiring the target content to be hosted by Neusnet. When users publish original contributions, the signed review records themselves can be hosted and distributed through the same mechanisms used for other Neusnet data.
+This component concerns how Neusnet records and referenced resources are stored, retrieved, and distributed. It is separate from the client integrations that apply Neusnet reviews to content on existing platforms.
 
-#### [IPFS](https://ipfs.tech) (preferred for native Neusnet records and content)
+Neusnet does not require one universal hosting substrate. IPFS is a preferred option for content-addressed storage of signed review records, identity documents, and media. BitTorrent can complement it for large media payloads. Ordinary HTTPS can host or retrieve both external content and Neusnet's own signed records.
 
-**IPFS** is a preferred hosting backend for Neusnet's own records and any content users choose to host there. Its central feature is *content addressing*: every file is identified by a cryptographic hash of its contents (a CID, or Content Identifier), not by where it is stored. This means:
+Peers can exchange complete signed public review records, including records cached from other peers. Matrix, XMPP, or libp2p PubSub can provide optional gossip and notification channels. Where a hosting arrangement lacks peer-to-peer discovery, an optional signed public review index can list the retrieval URIs of records made available by a publisher. A client's pinning set is a natural default source for such an index, but pinning and publishing remain independent choices.
 
-- A content identifier is derived from the encoded content and addressing parameters rather than a server location, so matching CIDs can help identify identical encoded content across hosts.
-- A change to the addressed bytes produces a different identifier, making unexpected changes detectable when the CID is verified. Equivalent-looking content does not necessarily have the same CID unless it is represented consistently.
-- Content may be retrieved from any reachable provider that has it; no single server is inherently required by the addressing model.
-- Link rot is replaced by a softer failure mode: content becomes unavailable only when *nobody reachable* is hosting it, not when a single server goes down.
-
-Signed review records, identity documents, and other index or discovery objects can be stored directly as IPFS objects. Users may also host their own media or other content on IPFS and review it through its CID.
-
-Users who want to ensure their content remains available can **pin** it to a local IPFS node or to one of several public or paid pinning services, without any involvement from a Neusnet-specific infrastructure provider.
-
-#### [BitTorrent](https://www.bittorrent.org) (supplementary, or as a wholesale alternative)
-
-**BitTorrent** is well-suited as a supplementary transport for large media files. A review can target a magnet link, directing clients to retrieve a large video or audio file via BitTorrent. BitTorrent's parallel-swarm download architecture is exceptionally efficient for large files at high demand, and it remains a well-established decentralized file distribution protocol.
-
-For deployments that prefer not to use IPFS at all, BitTorrent can serve as a hosting layer for content. Content discovery then requires an additional mechanism since BitTorrent has no native cross-torrent discovery. The natural solution is the **gossip protocol** described in `hosting.md`: your client periodically requests lists of known content identifiers from positive-affinity peers, who have compiled their lists from their own positive-affinity peers, and so on. This makes content discovery and social trust part of the same network operation: you find new content through the same relationships that filter it.
-
-#### Conventional HTTP Hosting
-
-A review can target content on an ordinary web server. This may be less resilient than a well-replicated peer-to-peer deployment because a single server can go down or remove content, but it is the easiest way to begin using Neusnet without migrating content or changing how it is hosted.
-
-#### Overlaying Neusnet on Existing Social Platforms
-
-The most important consequence of hosting-agnosticism is that Neusnet does not require anyone to abandon their existing online presence to participate.
-
-Platforms like **[Mastodon](https://joinmastodon.org)** (built on [ActivityPub](https://www.w3.org/TR/activitypub/)) and **Bluesky** (built on AT Protocol) offer interfaces that third-party clients can use, subject to each platform's capabilities and rules. A Neusnet-aware client could apply a personal trust graph to the content it can retrieve and present a unified view across services. The practical scope of each integration depends on available APIs, access conditions, and client support; Neusnet cannot independently override a platform's access restrictions. Its proposed contribution is a portable evaluation and organization layer that users can control, that just so happens to extend into a further decentralized discussion network as well.
-
-Cross-posting works in the reverse direction: when a user publishes a standalone Neusnet post, their client could also publish its body or a link to it on Mastodon, Bluesky, or another connected platform, spreading the contribution to audiences who haven't yet adopted Neusnet.
-
-Reviews of traditional platform content do not automatically establish the platform author's Neusnet identity. Where a platform offers verifiable identity information, clients may use integrations and identity bindings to help users recognize the author, but the review itself remains a review of the content identifier unless the reviewer separately reviews the user.
-
-This suggests a realistic adoption path: Neusnet begins as a rating and tagging layer grafted onto platforms people already use, demonstrating value before asking anyone to change their habits. Native Neusnet discussion with decentralized hosting become appealing over time as the network effects of the trust graph make fuller participation worthwhile.
-
-**Rather than build every component from scratch, Neusnet should seek to collaborate with and build on existing projects wherever possible.** Established multi-platform clients ([Ivory](https://tapbots.com/ivory/), [Mona](https://apps.apple.com/app/mona-for-mastodon/id1659154653), and others in the Mastodon ecosystem; clients being built on AT Protocol for Bluesky) are natural integration partners. IPFS and its tooling ecosystem are existing infrastructure, not something Neusnet needs to reinvent. The novel contribution of this project is the review protocol and trust graph — the goal is to define those well and let them compose with whatever hosting and client infrastructure already exists.
+Embedded media in HTML post bodies is hosted separately from the signed review record. Clients resolve the referenced media using the URI schemes and storage systems they support.
 
 *Specified in detail in [hosting.md](spec/hosting.md).*
-
-### The Real-Time Component
-
-Neusnet was originally conceived in the context of forum-like platforms — asynchronous discussion where posts accumulate over hours or days. But the line between "forum" and "chat" has always been blurry: people have real-time exchanges on forums, and chat threads stretch across days. The underlying problem Neusnet addresses applies equally to both, but real-time "chat" routinely utilizes features that asynchronous "forums" do not.
-
-Neusnet does not attempt to replace the purely ephemeral layer of chat platforms — typing indicators, voice and video, instantaneous delivery guarantees. For those, [Matrix](https://matrix.org) and [XMPP](https://xmpp.org) are appropriate transports and Neusnet is designed to interoperate with them (see `hosting.md`). The division of responsibility is clean: Neusnet handles everything above the threshold of content worth persisting; real-time transient signaling is delegated to protocols built for it. A client could present both in a unified interface without either component needing to subsume the other.
 
 ---
 
 ## Client Implementation Recommendations
 
-Recommended (non-mandatory) client behaviors and interface patterns — including the rating/tag/post distinctions, New/Reply/Forward composition actions, the three-column category/user/content browser, and user-operated AI proxy identities — are collected in [client-recommendations.md](client-recommendations.md).
+Recommended (non-mandatory) client behaviors and interface patterns — including rating/tag/post presentation, New/Reply/Forward composition actions, the three-column category/user/content browser, integrations with existing websites and platforms, and user-operated AI proxy identities — are collected in [client-recommendations.md](client-recommendations.md).
 
 ---
 

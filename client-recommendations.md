@@ -28,6 +28,14 @@ A post's detail view should allow users to inspect its individual rating and tag
 
 The aggregate root rating is viewer-relative, not a universal score. Two users may see different overall ratings for the same post because they have different review graphs, trusted users, category preferences, and known records.
 
+### Body Formats and Embedded Media
+
+The protocol can represent a body as plain text or HTML. Clients should support plain-text bodies and may support HTML bodies for richer presentation, including embedded images, audio, and video.
+
+HTML bodies are signed content, but signatures do not make markup safe. Clients should sanitize HTML before rendering, disable scripts and unsafe active content, and give users control over loading remote resources. A client may use IPFS-aware resolution or a BitTorrent integration to display media referenced by an HTML body, where supported. See `reviews.md` §2.7 and `hosting.md` §3.3.
+
+A client should distinguish media embedded within a post from media that is the target of a Forward post. In the former case, the media is part of the post's presentation alongside its text. In the latter, the external resource is the subject of the post, and the body comments on it.
+
 ---
 
 ## Composing Posts: New, Reply, and Forward
@@ -54,9 +62,31 @@ However, when a user is composing a post, clients should offer an interface for 
 
 ---
 
+
+---
+
+## Common Categories and Category Interfaces
+
+The review protocol permits arbitrary categories. Clients should not constrain users to a fixed vocabulary or make any particular category mandatory.
+
+For convenience, clients may prominently offer a small set of conventional categories, such as:
+
+- **Informative** — how useful the content is for conveying information.
+- **Enjoyable** — how enjoyable or engaging the content is.
+- **Important** — how significant or worth attention the content is.
+- **Original** — how novel or independently valuable the contribution is.
+
+These are suggestions, not an exhaustive list or a required classification scheme. Users should be able to create and use other categories freely.
+
+Clients may use icons, short descriptions, tooltips, or other interface cues to help people understand commonly used categories. Because category names are open-ended, however, clients should avoid assuming that every category has a universal icon or an obvious meaning. The interface should keep the category's actual name visible and make unfamiliar or locally defined categories understandable.
+
+The root category is especially useful for broad evaluation and global visibility. Clients should clearly distinguish the aggregate rating in the root dimension from tags in ordinary categories and from the unique hash categories used for posts.
+
+---
+
 ## A Three-Column Category, User, and Content Browser
 
-A useful default client layout is a three-column browser in which categories and users are navigable graph relationships and the middle column displays matching posts.
+A useful default client layout is a three-column browser in which categories and users are navigable graph relationships and the middle column displays matching posts and other content.
 
 ### Left column: Category paths
 
@@ -72,6 +102,10 @@ The same category may appear under more than one parent because category relatio
 
 Rating a category positively in the root dimension is a simple way to pin it higher in the top-level list. It also allows ratings in that category to contribute more positively to the user's general content view through the ordinary category-inference rules.
 
+A category is a freeform name, not an owned room or a position in a centrally maintained taxonomy. Category relationships are established by ratings of categories in other categories and by the graph's inference rules. Category names themselves do not encode hierarchy: `philosophy.epistemology`, for example, is not automatically a subcategory of `philosophy`.
+
+The category browser can nevertheless present these relationships as expandable paths. A user can positively rate a category in the root dimension to make it more prominent and to favor content that receives positive ratings in that category. They can also rate categories within other categories to establish more specific relationships.
+
 ### Right column: User paths
 
 The right column should show users ranked by the current user's aggregate ratings in the currently selected category. Selecting a different category in the left column changes the dimension in which these user relationships are explored.
@@ -83,6 +117,12 @@ Expanding a user should show the users that person rates in that same category, 
 - Expanding Bob might show the people Bob rates in `cats`.
 
 This lets a user explore not only whom they trust directly, but also the trust relationships through which other people's reviews can influence their own view. Positively rating a user in a category is a way to favor that person's judgment in that subject, much as choosing a moderator is a way to choose whose judgment will guide a community.
+
+The user browser provides the mechanism for choosing whose judgment to rely on. A user who rates Alice positively in `philosophy` is choosing to give Alice's `philosophy` reviews more influence on their own view. If Alice positively rates Bob in that same dimension, the current user's graph can derive further influence through Bob.
+
+This is similar to choosing your own moderation team: without granting anyone powers to delete content, change another person's feed, or impose a universal ruling, the chosen users are empowered to influence the reader's own curation. Readers can choose different people and or change their preferences at any time.
+
+This means that communities need not be defined by one shared membership list or one authoritative set of moderators. People can converge around categories and trusted curators while retaining individual control over what they see.
 
 ### Middle column: Content feed
 
@@ -112,41 +152,88 @@ When the user composes a new post while viewing a selected feed of content, the 
 
 ---
 
-## Categories, Users, and Personal Moderation
+## Integrating Neusnet with Existing Content Platforms
 
-Categories and users provide complementary ways to shape a personal view of the network.
+Neusnet should be usable from within the applications and environments where people already discover and consume content. A client integration should generally keep the existing platform's content and interaction model as its primary context, with Neusnet providing portable evaluation, organization, and discussion alongside it.
 
-A category is a freeform name, not an owned room or a position in a centrally maintained taxonomy. Category relationships are established by ratings of categories in other categories and by the graph's inference rules. Category names themselves do not encode hierarchy: `philosophy.epistemology`, for example, is not automatically a subcategory of `philosophy`.
+The general pattern is:
 
-The category browser can nevertheless present these relationships as expandable paths. A user can positively rate a category in the root dimension to make it more prominent and to favor content that receives positive ratings in that category. They can also rate categories within other categories to establish more specific relationships.
+1. The client retrieves or displays content through the existing platform's ordinary mechanisms.
+2. It uses the content's native identifier as the target of Neusnet reviews.
+3. It applies the user's Neusnet trust graph to filter or rank that native content.
+4. It displays relevant Neusnet ratings and tags alongside the native item.
+5. It displays Neusnet posts targeting that item as additional commentary or discussion.
+6. It allows the user to create ratings, tags, and posts targeting the item or existing Neusnet posts about it.
 
-The user browser provides the complementary mechanism: choosing whose judgment to rely on. A user who rates Alice positively in `philosophy` is choosing to give Alice's `philosophy` reviews more influence on their own view. If Alice positively rates Bob in that same dimension, the current user's graph can derive further influence through Bob.
+The native item remains the native platform's content. Neusnet reviews do not require importing it into a Neusnet-specific content object, and a Neusnet post targeting it does not become a native reply unless the client separately publishes it through the platform's own mechanisms.
 
-This is similar to **choosing your own moderation team**, but without granting those people administrative powers. The chosen users influence the reader's own curation; they cannot delete content, change another person's feed, or impose a universal ruling. Readers can choose different people, combine several paths, or change their preferences at any time.
+An integration may also let users cross-publish content they compose. Depending on the platform and the user's preference, a contribution may be published natively, as a Neusnet post, or in both places. Where it is published in both, the client should make the relationship between the two versions clear rather than implying that they remain automatically synchronized.
 
-This also means that communities need not be defined by one shared membership list or one authoritative set of moderators. People can converge around categories and trusted curators while retaining individual control over what they see.
+A platform author is not automatically the reviewer of a Neusnet review targeting their content. A platform's author identity may be displayed as source information, but it becomes a Neusnet user relationship only through an appropriate identity binding or a separate review of that user.
 
----
+The following are examples of how this general integration pattern could work.
 
-## Common Categories and Category Interfaces
+### Browser Extension
 
-The review protocol permits arbitrary categories. Clients should not constrain users to a fixed vocabulary or make any particular category mandatory.
+A browser extension is a particularly direct adoption path because ordinary web pages already have stable HTTP or HTTPS URIs that Neusnet can use as content targets.
 
-For convenience, clients may prominently offer a small set of conventional categories, such as:
+While a user is visiting a page, an extension could:
 
-- **Informative** — how useful the content is for conveying information.
-- **Enjoyable** — how enjoyable or engaging the content is.
-- **Important** — how significant or worth attention the content is.
-- **Original** — how novel or independently valuable the contribution is.
+- Display the page's aggregate Neusnet rating in the root dimension.
+- Show tags associated with the page.
+- Show Neusnet posts targeting the page, for commentary and discussion.
+- Let the user rate or tag the page directly.
+- Let the user create a Forward post targeting the page, with an optional body.
+- Let the user Reply to an existing Neusnet post without leaving the page.
+- Show the individual rating and tag reviews behind aggregate displays.
 
-These are suggestions, not an exhaustive list or a required classification scheme. Users should be able to create and use other categories freely.
+The extension should treat the browser's current URI as the external target. It should not require the page to be mirrored, imported, or described by a separate Neusnet metadata object.
 
-Clients may use icons, short descriptions, tooltips, or other interface cues to help people understand commonly used categories. Because category names are open-ended, however, clients should avoid assuming that every category has a universal icon or an obvious meaning. The interface should keep the category's actual name visible and make unfamiliar or locally defined categories understandable.
+A user can thus continue browsing the ordinary web as before, while seeing and contributing to a portable layer of evaluation, organization, and discussion associated with the pages they visit.
 
-The root category is especially useful for broad evaluation and global visibility. Clients should clearly distinguish the aggregate rating in the root dimension from tags in ordinary categories and from the unique hash categories used for posts.
+### Fediverse and ActivityPub Clients
 
----
+A Neusnet-aware client for Mastodon, Pixelfed, PeerTube, Lemmy, or another ActivityPub service could apply Neusnet filtering to the platform's native content.
 
+The client could use the ActivityPub object's identifier as the Neusnet content target, show ratings and tags beside the native item, and display Neusnet posts targeting that item alongside the platform's own replies or comments.
+
+A user could rate or tag an ActivityPub item without publishing anything to the original platform. They could also create a Forward post about it, Reply to other Neusnet posts about it, or even create a New post directly to Neusnet.
+
+A client may offer to cross-publish a Neusnet post as an ActivityPub `Note`, `Article`, or other suitable object when the user controls an appropriate actor. Platform reactions such as `Like` should not automatically be treated as equivalent to Neusnet ratings or tags; any mapping should be explicit and configurable.
+
+Access and visibility rules remain those of the platform. Neusnet cannot make private or inaccessible ActivityPub content available to an integration that otherwise could not retrieve it.
+
+### AT Protocol and Bluesky Clients
+
+AT Protocol clients can use Neusnet's trust graph to filter or rank native AT Protocol posts. A Neusnet-powered feed generator, for example, could return AT Protocol post URIs selected according to the user's aggregate Neusnet ratings of them.
+
+A client that supports richer integration could also display Neusnet ratings, tags, and posts associated with an AT Protocol item, and provide controls to create Neusnet reviews targeting that item's native URI.
+
+AT Protocol's Lexicon system also permits applications to define custom record types. A future integration could use custom Lexicons to represent Neusnet records in AT Protocol repositories or event streams. This would be an alternative means of storing or distributing public Neusnet data, not a requirement for using Neusnet to curate Bluesky content. The constraints of AT Protocol repositories, account ownership, permissions, and synchronization would need to be respected.
+
+### Usenet and NNTP Newsreaders
+
+A Neusnet-aware newsreader could apply personal Neusnet ratings to ordinary Usenet articles, filtering a user's view of each newsgroup through their trust graph rather than relying only on traditional killfiles.
+
+It could also display Neusnet posts targeting Usenet articles or newsgroups alongside the native articles. Users could rate or tag an article, create a Forward post about it, or discuss Neusnet posts in their own threads.
+
+When composing an article, a client could offer to publish it as a Neusnet post as well as an NNTP article, or to publish it as a Neusnet post only, targeting an individual NNTP article or the newsgroup itself.
+
+### RSS and Atom Feed Readers
+
+A Neusnet-aware feed reader could apply the user's trust graph to RSS and Atom entries, ranking or filtering the native feed items without requiring the feed publisher to adopt Neusnet.
+
+The reader could display ratings and tags beside each entry, show Neusnet posts targeting the entry, and let the user rate, tag, or forward the entry directly. A reader could also publish a user's public Neusnet posts as RSS or Atom entries so conventional feed readers can consume them.
+
+RSS and Atom are primarily syndication formats, not general peer-to-peer synchronization protocols. Their use as content sources or publication formats should not be confused with the review-record exchange and gossip mechanisms described in `hosting.md`.
+
+### General Integration Considerations
+
+The practical capabilities of any integration depend on the host platform's available APIs, access conditions, client architecture, and rules. Neusnet cannot independently override a platform's access restrictions or guarantee that a third-party client can modify its interface.
+
+Where a platform offers verifiable identity information, clients may use it to help users recognize content authors. They should not automatically turn ratings of external content into ratings of its author.
+
+Clients should also preserve the distinction between the platform's own replies and Neusnet posts targeting platform content. They can present both together when useful, but should make each contribution's source and identity clear.
 ## Personal AI Proxies
 
 A more speculative but potentially powerful client feature is allowing a user to run an AI agent, modeled on their own behavior, as a **separate Neusnet identity** that acts on their behalf within configurable bounds. This section describes two possible modes of operation and safeguards that could make them compatible with the trust model.
