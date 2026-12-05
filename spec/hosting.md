@@ -2,35 +2,41 @@
 
 *Working draft — design phase*
 
-This document specifies how Neusnet content — post metadata files, content payloads, rating collections, and identity documents — is hosted, retrieved, and distributed across the network. It is a companion to [ratings.md](ratings.md), [metadata.md](metadata.md), [identity.md](identity.md), [README.md](../README.md), and [client-recommendations.md](client-recommendations.md) (client implementation recommendations).
+This document specifies how Neusnet review records, referenced content, identity documents, and discovery information are hosted, retrieved, and distributed across the network. It is a companion to [reviews.md](reviews.md) (Review Protocol), [identity.md](identity.md) (Identity), [README.md](../README.md) (overview and motivation), and [client-recommendations.md](../client-recommendations.md) (client implementation recommendations).
 
 ---
 
 ## 1. Design Principles
 
-**No single hosting substrate is required.** Neusnet content can be hosted on [IPFS](https://ipfs.tech), [BitTorrent](https://www.bittorrent.org), conventional web servers, or any other addressable storage system. The metadata format abstracts over hosting by expressing content references as URIs, allowing any substrate to serve as the backing store.
+**No single hosting substrate is required.** Neusnet content can be hosted on [IPFS](https://ipfs.tech), [BitTorrent](https://www.bittorrent.org), conventional web servers, or any other addressable storage system. The review protocol identifies the target of a review independently of the mechanism used to retrieve that target. This allows different hosting substrates to coexist without changing the review graph.
 
-**Immutability is strongly preferred for content payloads.** Content-addressed storage — where the identifier is derived from the content itself — provides integrity guarantees that server-hosted content cannot. Clients should prefer immutable references (IPFS CIDs, BitTorrent info hashes) and treat mutable references (HTTPS URLs, IPNS names used as content URIs) with appropriate caution.
+**Review records and their targets are distinct.** A review is a signed Neusnet record. Its target may be another Neusnet post, an external resource, a user, or a category. A Neusnet post is itself a review record; it does not require a separate post-metadata object. External content remains at its original identifier and does not need to be imported into Neusnet before it can be rated, tagged, or forwarded.
 
-**Distribution is a social act.** Content propagates through the network because peers who care about it pin and re-serve it. There is no central CDN, no mandatory infrastructure. A post's availability depends on whether people find it worth preserving — which aligns naturally with the trust graph: content that scores well in your trust graph is content your client helps keep available.
+**Immutable addressing is preferred where practical.** Content-addressed storage — where an identifier is based on a cryptographic digest of the addressed data — provides integrity guarantees that mutable server-hosted content cannot. Clients should prefer immutable references, such as IPFS CIDs or BitTorrent info hashes, where appropriate, and treat mutable references such as HTTPS URLs and IPNS names with suitable caution.
 
-**Interoperability over replacement.** Neusnet does not require participants to abandon existing platforms. The hosting layer is designed to overlay on [Fediverse](https://fediverse.info), [RSS](https://www.rssboard.org/rss-specification), [Matrix](https://matrix.org), [XMPP](https://xmpp.org), and other protocols as content sources and distribution channels, meeting users where they already are.
+**Distribution is a social act.** Review records and content remain available because participants retain and re-serve them. There is no central Neusnet content delivery network or mandatory hosting provider. Availability depends on whether someone continues to host a resource. The trust graph can inform what content a client chooses to preserve and advertise, but an aggregate rating does not guarantee that any particular peer will host something.
+
+**Discovery is distinct from authority.** Peers can relay, cache, and advertise signed records without becoming their authors or endorsers. The original review signature establishes the reviewer's endorsement. A relay's role is to make the record available, not to alter its meaning or lend it additional authority.
+
+**Interoperability over replacement.** Neusnet does not require participants to abandon existing platforms. The hosting component is designed to interoperate with [ActivityPub](https://www.w3.org/TR/activitypub/), [AT Protocol](https://atproto.com), [NNTP](https://datatracker.ietf.org/doc/html/rfc3977), [RSS](https://www.rssboard.org/rss-specification), [Atom](https://datatracker.ietf.org/doc/html/rfc4287), [Matrix](https://matrix.org), [XMPP](https://xmpp.org), and ordinary HTTP, meeting users where they already are.
 
 ---
 
 ## 2. Substrate Taxonomy
 
-Hosting substrates fall into four categories based on their role and properties:
+Hosting and distribution substrates fall into four broad categories based on their roles:
 
 | Category | Substrates | Primary role |
-|----------|-----------|--------------|
-| **Native decentralized storage** | IPFS, BitTorrent | Primary content hosting; immutable, resilient |
-| **Federated server protocols** | [ActivityPub](https://www.w3.org/TR/activitypub/) (Fediverse), [NNTP](https://datatracker.ietf.org/doc/html/rfc3977) | Content source and publishing target |
-| **Messaging and transport protocols** | Matrix, XMPP | Gossip and metadata distribution |
-| **Syndication formats** | [RSS](https://www.rssboard.org/rss-specification), [Atom](https://datatracker.ietf.org/doc/html/rfc4287) | Lightweight content source and publishing |
-| **Plain HTTP** | Any web server | Fallback; always supported |
+|---|---|---|
+| **Native decentralized storage** | IPFS, BitTorrent | Hosting signed review records and referenced content |
+| **Federated server protocols** | ActivityPub, AT Protocol, NNTP | External content sources and optional publishing targets |
+| **Messaging and transport protocols** | Matrix, XMPP, libp2p PubSub | Review-record gossip, notifications, and synchronization |
+| **Syndication formats** | RSS, Atom | Pull-based discovery of external content and optional publication of Neusnet posts |
+| **Conventional web hosting** | HTTPS and other HTTP servers | External content retrieval and optional hosting of Neusnet records |
 
-These categories are not mutually exclusive — a single Neusnet deployment may use several substrates simultaneously, and a given piece of content may be reachable via multiple substrate types.
+These categories are not mutually exclusive. A deployment may use several substrates simultaneously, and a particular resource may be reachable through more than one mechanism.
+
+The review protocol does not require a particular transport or hosting substrate. It requires that clients be able to identify the target being reviewed and verify signed review records according to the protocol.
 
 ---
 
@@ -38,62 +44,112 @@ These categories are not mutually exclusive — a single Neusnet deployment may 
 
 ### 3.1 IPFS
 
-**IPFS (InterPlanetary File System)** is the preferred hosting substrate for native Neusnet content. Its central feature is content addressing: every file is identified by a CID (Content Identifier), a cryptographic hash of the file's contents. This means:
+**IPFS (InterPlanetary File System)** is a preferred hosting substrate for native Neusnet records and any content users choose to host there. Its central feature is content addressing: an IPFS Content Identifier (CID) is based on a cryptographic hash of the addressed data, together with information identifying how that data is represented.
 
-- The identifier guarantees integrity — a file retrieved at a given CID is provably the file the author published.
-- The identifier is location-independent — any peer who has the file can serve it.
-- Editing a file produces a new CID, making all versions independently retrievable forever.
+This means:
 
-**What is hosted on IPFS:**
-- Post metadata files (each version as a distinct CID)
-- Content payloads (text, images, audio, video, documents)
-- Identity documents (each version as a distinct CID)
-- Rating collections (periodically snapshotted as CIDs for caching)
-- Key rotation declarations
+- A CID identifies particular addressed data rather than a server location. Any reachable peer that has the data can provide it.
+- A client can verify that retrieved data matches its CID.
+- Changing the addressed data produces a different CID.
+- Identical underlying content produces the same CID when added using the same addressing and encoding parameters.
+- A CID does not guarantee that anyone will continue hosting the data. Availability still depends on reachable providers retaining it.
 
-**IPNS** (InterPlanetary Name System) provides mutable pointers over IPFS. An IPNS name is derived from a keypair and can be updated by the key holder to point to a new CID. The derivation formula for native Neusnet identities is specified in identity.md §5.3. IPNS names serve as stable identifiers for:
-- Post identity (`id` field in metadata files) — pointing to the current version's CID
-- User identity documents — pointing to the current version's CID
+IPFS content addressing and CID structure are described in the [IPFS documentation](https://docs.ipfs.tech/concepts/content-addressing/).
 
-IPNS is used for the *pointer* layer only. Content payloads referenced in metadata files should use IPFS CIDs, not IPNS names, so that retrieved content is immutable and integrity-verifiable (see metadata.md §4.1).
+#### What is hosted on IPFS
 
-**IPNS propagation and real-time notification:** IPNS record updates can take minutes to propagate across the IPFS DHT, which is too slow for timely delivery of new posts. The recommended mitigation is to use **IPFS pubsub** as a real-time notification channel alongside IPNS for stable resolution: when a user publishes a new post, their client broadcasts the new CID to a pubsub topic derived from their IPNS name. Peers subscribed to that topic receive the new CID immediately and can fetch the content without waiting for IPNS propagation. IPNS remains the authoritative stable pointer for clients that connect later or miss the pubsub notification. This is the approach the broader IPFS ecosystem has converged on for latency-sensitive applications.
+A deployment may store the following as IPFS objects:
 
-**Rating collection snapshots:** Rating collections should be snapshotted and published as IPFS CIDs whenever the collection changes, with a short debounce delay (recommended: 60 seconds) to batch rapid changes. A maximum staleness cap of 24 hours applies: even if no new ratings have been issued, the collection should be re-published at least daily so that peers can verify freshness via the `generated` timestamp. This mirrors the endorsement list publication policy in Section 8.1.
+- **Signed review records**, including ratings, tags, and posts. Each particular signed record can have its own CID.
+- **Content payloads** that users choose to host, including images, audio, video, documents, archives, and other media.
+- **Identity documents**, with each published version represented by a distinct CID.
+- **Endorsement lists**, with each published snapshot represented by a distinct CID.
+- **Key rotation declarations**, which are independently retrievable signed records.
 
-**Pinning:** Content on IPFS is only available as long as at least one peer is pinning it (keeping it in persistent storage). Clients should pin:
-- All metadata files and identity documents for users with positive affinity
-- Content payloads for posts above the user's visibility threshold, subject to local storage limits
-- Key rotation declarations for known users
-- Cached rating collections from proximal peers
+A Neusnet post is a review record. Its `body` is part of that signed record, not a separate post-metadata file. A post's logical identifier is derived from its review identity tuple, as specified in `reviews.md` §2.6. That identifier remains stable when the post is edited or superseded, while the CID of the particular signed record changes.
 
-Users may additionally configure remote pinning services ([Pinata](https://pinata.cloud), [web3.storage](https://web3.storage), etc.) to ensure their own content remains available independently of their local node's uptime.
+If a review record is stored on IPFS, its CID is a retrieval identifier for that particular record. It is not a replacement for the logical `review:` identifier used when targeting the post in the review graph.
+
+Large media should generally be hosted as separate content and referenced by a Neusnet post or other supported content identifier. For example, a user can host a video on IPFS and create a Forward post targeting its CID, with a concise explanatory body. The review protocol does not define a separate binary-attachment or post-metadata format.
+
+#### IPNS and mutable identity directories
+
+**IPNS (InterPlanetary Name System)** provides mutable, cryptographically verifiable pointers to IPFS paths. An IPNS name can remain stable while the CID to which it resolves changes.
+
+For native Neusnet identities, the IPNS name is derived from the user's public key according to `identity.md` §5.3. The IPNS name points to a per-user directory containing the user's identity document, endorsement list, and key rotation declarations:
+
+```text
+ipns://<user's IPNS name>/
+├── identity.json
+├── endorsements.json
+└── rotations/
+    └── <timestamp>.json
+```
+
+The identity document and endorsement list are retrieved from their respective paths under that directory. The key rotation declarations are published under `rotations/`, as specified in `identity.md`.
+
+IPNS is used for this mutable identity-directory pointer. It is not used as a stable identifier for individual Neusnet posts or review records. Those records have their own logical review identifiers and may additionally have content-addressed retrieval locations.
+
+IPNS records published through the Distributed Hash Table can take time to propagate and resolve. Clients should not rely on an IPNS update as the sole mechanism for timely notification of a new review or post. They may use a separate gossip or notification channel to announce new records and updated directory contents.
+
+IPFS supports **IPNS over PubSub**, which can accelerate publication and resolution for peers subscribed to the relevant topics. In Kubo this functionality is experimental and is not enabled by default. It depends on an initial discovery step and should be treated as an optional optimization, not a universal or guaranteed delivery mechanism. See the [IPNS documentation](https://docs.ipfs.tech/concepts/ipns/) and [IPFS builder best practices](https://docs.ipfs.tech/how-to/best-practices-for-ipfs-builders/).
+
+#### Pinning
+
+Content on IPFS remains available only while at least one reachable peer retains it. Pinning instructs an IPFS node to preserve selected data rather than treating it as disposable cache.
+
+Clients should provide a configurable pinning policy. A reasonable starting point is:
+
+- **Review records:** Pin current public records that contribute to the client's useful local graph, especially records from peers the client positively rates in the relevant dimension. Records the client relies on for graph traversal may be worth preserving even when the reviewer is not positively rated.
+- **Neusnet posts:** Since a post is itself a review record, pinning the post's signed record preserves its body and logical contribution. A new signed version of the post has a different CID and may need to be pinned separately.
+- **Referenced content:** Consider pinning external content payloads that meet the user's visibility threshold or are otherwise explicitly selected for preservation. Apply configurable size limits and respect the user's storage preferences.
+- **Identity documents:** Pin identity documents for users whose identities are relevant to the local graph or whose information the user wishes to retain.
+- **Key rotation declarations:** Preserve rotation declarations needed to verify the identity history of users whose records are retained.
+- **Endorsement lists:** Cache current endorsement lists from peers when useful for discovery, subject to freshness and storage limits.
+
+A client may also support remote pinning services such as [Pinata](https://pinata.cloud) or other IPFS pinning providers. This can help keep selected content available while a user's own device is offline. Remote pinning should remain user-configurable; a client should not choose a service or disclose the user's content to one without the user's knowledge.
+
+Pinning is a storage and availability decision, not a protocol-level guarantee. A client may unpin material when it is no longer useful, when storage is constrained, or when the user changes their retention preferences.
 
 ### 3.2 BitTorrent
 
-**BitTorrent** is a viable alternative or complement to IPFS for content payload hosting, particularly for large files (video, audio, large document archives). BitTorrent's swarm model is well-suited to popular content that many peers want simultaneously.
+**BitTorrent** is a viable alternative or complement to IPFS for hosting content, particularly large files such as video, audio, and document archives. Its swarm model is well-suited to popular content that many peers want simultaneously.
 
-Content hosted via BitTorrent is referenced by **magnet links** (`magnet:?xt=urn:btih:...`) in metadata file content references. Magnet links are content-addressed (the info hash is a hash of the torrent metadata), providing the same integrity guarantees as IPFS CIDs for the payload.
+A Neusnet review may target a BitTorrent **magnet URI**, such as:
 
-BitTorrent is less well-suited than IPFS for small files (the overhead of torrent metadata is significant relative to a short text post) and for the metadata layer (post metadata files, identity documents). The recommended pattern is:
-- Use IPFS for all metadata files, identity documents, and short content payloads
-- Use BitTorrent (with an IPFS fallback reference where possible) for large media files
+```text
+magnet:?xt=urn:btih:<info-hash>
+```
+
+BitTorrent v2 also supports magnet URIs using the `btmh` topic and a multihash-formatted info hash. The magnet URI identifies the torrent metadata needed to retrieve the content; the torrent's piece hashes provide integrity checks for the downloaded data. See [BEP 9: Extension for Peers to Send Metadata Files](https://www.bittorrent.org/beps/bep_0009.html).
+
+The magnet URI is the content target itself. It does not need to appear inside a separate Neusnet metadata file or content-reference object.
+
+BitTorrent is less convenient than IPFS for small individual records, especially when the overhead of creating and distributing torrent metadata is significant relative to the payload. The recommended pattern is:
+
+- Use ordinary transport or IPFS for small signed review records and identity information.
+- Use IPFS for small and medium content payloads where convenient.
+- Use BitTorrent for large media files or other content that benefits from swarm distribution.
+- Where possible, provide an IPFS reference alongside a magnet URI so clients have an alternative retrieval method.
+
+A torrent's info hash is not the same field as a Neusnet review's optional `target_hash`. The former identifies the torrent metadata; the latter is a signed assertion about the exact content payload the reviewer encountered.
 
 ### 3.3 Client Pinning Policy
 
-A client's pinning set determines what content it helps keep available on the network. The recommended default pinning policy:
+A client's pinning set determines which resources it helps keep available. The policy should be configurable and transparent.
 
-| Content type | Pin when |
-|-------------|----------|
-| Post metadata files | Author has positive effective affinity |
-| Identity documents | User has positive effective affinity |
-| Key rotation declarations | User is known (any affinity) |
-| Content payloads | Post scores above visibility threshold AND payload is below size limit |
-| Rating collections (cached) | Rater has positive effective affinity |
+| Resource | Recommended pinning consideration |
+|---|---|
+| Current public review records | Preserve records used by the local graph or useful for future graph traversal |
+| Neusnet post records | Preserve posts that meet the user's visibility threshold or are explicitly selected |
+| External content payloads | Preserve content that meets the user's visibility threshold, subject to size limits and user preferences |
+| Identity documents | Preserve documents for relevant or positively rated users |
+| Key rotation declarations | Preserve declarations needed to verify identities whose records are retained |
+| Endorsement lists | Cache lists from peers useful for discovery, refreshing them as appropriate |
 
-Size limits for payload pinning are user-configurable and will vary by device and available storage. Clients should make pinning behavior transparent and allow users to adjust thresholds.
+A client's pinning set may also serve as the basis for a published endorsement list (Section 8.6). The published list should be an intentional advertisement of resources the user is willing to make discoverable, not an automatic disclosure of every item stored in a local cache.
 
-The client's pinning set also serves as its **endorsement list** for gossip: content that a client pins is content it will advertise to peers, creating a natural alignment between curation and distribution.
+A pinned resource is not necessarily a numerical endorsement. Numerical judgments are expressed by signed reviews. The endorsement list is a separate availability and discovery signal: it tells peers what resources this user is prepared to help preserve or make retrievable.
 
 ---
 
@@ -101,62 +157,119 @@ The client's pinning set also serves as its **endorsement list** for gossip: con
 
 ### 4.1 ActivityPub and the Fediverse
 
-**ActivityPub** is the W3C-standardized protocol underlying the Fediverse — [Mastodon](https://joinmastodon.org), [Pixelfed](https://pixelfed.org), [PeerTube](https://joinpeertube.org), [Misskey](https://misskey-hub.net), [Lemmy](https://join-lemmy.org), and many others. It defines how actors (users) publish activities (posts, likes, follows) and how servers federate those activities to followers across instances.
+**ActivityPub** is the W3C-standardized protocol underlying the Fediverse — [Mastodon](https://joinmastodon.org), [Pixelfed](https://pixelfed.org), [PeerTube](https://joinpeertube.org), [Misskey](https://misskey-hub.net), [Lemmy](https://join-lemmy.org), and many others. It defines how actors publish activities and how servers deliver and federate those activities to other actors and servers.
 
-ActivityPub integration allows Neusnet to participate in the largest existing decentralized social ecosystem without requiring Fediverse users to adopt Neusnet natively.
+ActivityPub objects have globally unique identifiers, generally publicly dereferenceable URIs for public content. These identifiers provide a natural way for a Neusnet client to refer directly to external platform content. See the [ActivityPub specification](https://www.w3.org/TR/activitypub/).
 
-**Reading from the Fediverse:**
-A Neusnet client can subscribe to ActivityPub actors and ingest their posts as Neusnet content, treating each post's canonical URL as its stable identifier. The Neusnet trust graph then provides curation over the Fediverse feed in place of each instance's own algorithm. From the user's perspective, they see their Fediverse timeline filtered and ranked by their personal trust graph rather than by chronology or instance-level moderation.
+#### Reading from the Fediverse
 
-**Publishing to the Fediverse:**
-When a user publishes a native Neusnet post, their client can simultaneously publish it as an ActivityPub `Note` or `Article` activity to a Fediverse actor they control. This cross-posts the content to the Fediverse, making it discoverable to users who have not adopted Neusnet. The ActivityPub post's URL becomes an additional content reference in the Neusnet metadata file.
+A Neusnet-aware client can retrieve ActivityPub content through the interfaces and access permissions available to it. It can use an ActivityPub object's `id` as the Neusnet content target, or another stable URI supported by the relevant integration.
 
-**Bridging identity:**
-A Fediverse actor URL (e.g. `https://mastodon.social/@user`) or [AT Protocol](https://atproto.com) DID may serve as the stable identifier for a Neusnet user who has not established a native Neusnet keypair identity. Ratings given to content published under that identifier accumulate against it in the trust graph.
+The client does not need to ingest the ActivityPub object into a separate Neusnet post or metadata record. It can simply display the external content and let the user rate or tag it directly. If the user wants to publish a Neusnet post that brings the external item into a Neusnet feed, they can create a Forward post targeting that external identifier.
 
-**AT Protocol / Bluesky:**
-[Bluesky](https://bsky.social) is built on AT Protocol, which has its own federation model distinct from ActivityPub. AT Protocol's feed generator feature allows third-party algorithms to rank and filter content; a Neusnet trust graph exposed as an AT Protocol feed generator would let Bluesky users benefit from personal trust-graph curation without leaving the platform. AT Protocol DIDs are explicitly supported as Neusnet user identifiers (see identity.md §2.1).
+ActivityPub's own delivery and visibility rules continue to apply. A Neusnet client cannot retrieve private or otherwise inaccessible content merely because a Neusnet review refers to its identifier.
 
-### 4.2 NNTP and Usenet
+#### Publishing to the Fediverse
 
-**NNTP (Network News Transfer Protocol)** is the protocol that powered classic Usenet — the distributed discussion network that directly inspired Neusnet. While Usenet as a public discussion medium has largely faded, NNTP remains operational and the protocol is well-specified.
+A client may cross-post a native Neusnet post to an ActivityPub actor the user controls. Depending on the post and the target service, it may be represented as an ActivityPub `Note`, `Article`, or other suitable object.
 
-Mapping Neusnet concepts onto NNTP is instructive:
+The cross-post is a publication on the external platform, not a second Neusnet review. Where the Neusnet post has a publicly resolvable URI, the cross-post should include a link back to it so that readers can find the original Neusnet contribution.
 
-| NNTP concept | Neusnet equivalent |
-|-------------|-------------------|
-| Newsgroup | Tag |
-| Article | Post |
-| Message-ID header | Stable identifier |
-| References header | `parents` field |
-| From header | `author` field |
-| Subject header | `subject` field |
-| Server peering | Peer gossip |
-| Killfile | Visibility threshold + negative affinity |
+Changes made independently on either platform may cause the copies to diverge. Neusnet does not define a synchronization protocol for reconciling those edits.
 
-The trust graph and ratings layer had no equivalent in NNTP — this is precisely what Neusnet adds. But the post model, threading model, and distributed hosting model map cleanly. It is worth noting that Neusnet's architecture could have been implemented as an extension to NNTP in the 1990s: rating records and trust graph computation would have been a natural addition to the killfile concept that Usenet readers already supported. The technical foundation was there; what was missing was the formalization of trust-propagation that Neusnet specifies.
+ActivityPub `Like` and other reaction activities are not inherently equivalent to Neusnet ratings or tags. A client may offer an explicit integration mapping between them, but should not assume that every platform reaction expresses the same intent or meaning as a Neusnet numerical review.
 
-NNTP interoperability today is a niche use case but is technically straightforward: a bridge service could expose a Neusnet tag as an NNTP newsgroup, translating posts to articles and vice versa, with ratings expressed as conventional Usenet scoring headers. This is noted here for completeness and historical resonance rather than as a priority implementation target.
+#### Identity and attribution
+
+An ActivityPub actor and the author of an external object are not automatically the reviewer of a Neusnet review that targets that object. A review of external content is a review of that content identifier. Any association between the external author and a Neusnet user identity must be established separately through the identity mechanisms and verification procedures described in `identity.md`.
+
+### 4.2 AT Protocol and Bluesky
+
+[AT Protocol](https://atproto.com) provides a decentralized identity and data network used by [Bluesky](https://bsky.social). Its custom feed feature allows third-party **feed generator** services to provide ranked lists of AT Protocol post URIs to Bluesky clients.
+
+A Neusnet integration could implement an AT Protocol feed generator that applies a user's Neusnet trust graph to Bluesky posts. The feed generator would return the AT Protocol URIs of selected posts; the consuming Bluesky application would retrieve and hydrate those posts through its ordinary AT Protocol mechanisms.
+
+This is a way to apply Neusnet curation to content already available through AT Protocol without requiring Bluesky to adopt the Neusnet review protocol itself. It does not make a Neusnet review record an AT Protocol record, nor does it automatically make native Neusnet posts appear in Bluesky. Native Neusnet posts would need to be cross-posted or otherwise represented as AT Protocol content before a Bluesky feed generator could return them as ordinary Bluesky posts.
+
+The exact integration depends on the current AT Protocol feed-generator interfaces and the data a service is able to retrieve and index. See the [AT Protocol guide to custom feeds](https://atproto.com/guides/feeds).
+
+### 4.3 NNTP and Usenet
+
+**NNTP (Network News Transfer Protocol)** is the protocol that powered classic Usenet — the distributed discussion network that directly inspired Neusnet. NNTP remains specified and implementable even though public Usenet is no longer a central venue for online discussion.
+
+A bridge between Neusnet and NNTP could map some concepts as follows:
+
+| NNTP concept | Possible Neusnet relationship |
+|---|---|
+| Newsgroup | An ordinary category used by the bridge for tagging |
+| Article | An external content target, or a Neusnet post when cross-published |
+| Message-ID | A stable external content identifier |
+| References | May identify a parent article for a bridged reply |
+| From | Source article's author information; not the Neusnet reviewer |
+| Subject | May be included in a bridged post's body or presentation |
+| Server peering | Transport and discovery between NNTP servers |
+| Killfile | Personal ratings and visibility filters, especially ratings of users |
+
+This mapping is approximate, not a one-to-one protocol equivalence.
+
+A newsgroup name may be mapped by a particular bridge to an ordinary Neusnet category, but this does not create a protocol-defined category or hierarchy. The bridge must document its naming and normalization conventions.
+
+An article's `Message-ID` is a natural external content identifier. A Neusnet user can rate or tag the article directly, or create a Forward post targeting it.
+
+NNTP's `References` header can contain a chain of message identifiers, whereas a Neusnet review has one target. A bridge can use the immediate parent article as the target of a Reply post when that relationship is unambiguous, but it cannot losslessly reproduce an arbitrary References chain as a single native review. A bridge that needs to preserve the complete ancestry must retain that information outside the Neusnet review record or use an adapter-specific representation.
+
+The `From` header identifies the NNTP article's author. It does not make that person the reviewer of a Neusnet rating or tag. Likewise, a subject line has no dedicated equivalent in the Neusnet review schema; a bridge may include it in the post body or display it as adapter-provided presentation data.
+
+NNTP scoring conventions may be used by an adapter to display or rank articles, but they are not automatically equivalent to Neusnet ratings. The Neusnet trust graph and its category-relative user relationships are additional curation mechanisms that NNTP itself does not define.
+
+NNTP interoperability is a niche use case, but it is historically resonant and technically plausible. It is noted here as a potential bridge rather than a priority implementation target.
 
 ---
 
 ## 5. Messaging and Transport Protocols
 
+Messaging protocols can help distribute review records and notify peers about new material. They are transport mechanisms, not authorities for the meaning or authenticity of Neusnet records.
+
 ### 5.1 Matrix
 
-**Matrix** is a decentralized, federated protocol for real-time communication, with room state replicated across homeservers. Unlike ActivityPub (which is primarily a content publishing protocol), Matrix is designed for message transport and synchronization, making it well-suited as a **gossip and distribution substrate** for Neusnet metadata.
+**Matrix** is a decentralized, federated protocol for real-time communication. Its rooms provide shared event histories replicated among participating homeservers. Matrix can serve as a gossip and notification substrate for Neusnet.
 
-Rating records, post metadata files, and identity documents are all small structured JSON objects — exactly the kind of data Matrix rooms handle efficiently. A Neusnet deployment could use a Matrix room as a gossip channel: clients join the room and publish rating records and metadata file references there, while other clients monitor the room for new content from peers they trust.
+A Neusnet client could publish custom Matrix events containing:
 
-This is not a replacement for IPFS-based hosting — the actual content payloads still need to be retrievable at their URIs — but Matrix provides a reliable, ordered, decentralized message bus for the notification layer: "here is a new post / rating / identity update you might care about."
+- A complete signed public review record.
+- A URI or CID from which a signed review record can be retrieved.
+- An announcement that a peer's endorsement list or identity directory has been updated.
+- Other application-specific discovery information.
 
-Matrix's access control model (room membership, power levels) could also support moderated community spaces within the Neusnet ecosystem, complementing the protocol-level trust graph with community-level governance where desired.
+Review records are already signed by their original reviewers. The Matrix event's server-level signature and federation history do not replace the Neusnet review signature. A receiving client must validate the enclosed review record using the Neusnet identity and review protocols, just as it would if the record had arrived through another transport.
+
+Matrix rooms store events in an event graph, and homeservers maintain and synchronize room data through federation. Clients should not assume that the room provides one universally authoritative linear ordering of Neusnet records. The review protocol's own tuple and timestamp rules determine which review record is current, irrespective of the order in which Matrix events or other copies arrive. See the [Matrix specification](https://spec.matrix.org/latest/).
+
+Matrix can provide useful access controls through room membership and room permissions. A client may choose to use private or invite-only rooms for exchanging records among a selected peer group. It may also use a user's trust relationships to help decide which rooms to join or which peers to invite.
+
+However, Matrix room membership is not itself a Neusnet review or trust-graph relationship. Joining a room, being invited to one, or receiving an event from a room does not automatically establish affinity with its members. Likewise, Matrix room permissions do not grant moderators any authority over Neusnet content or another user's personal feed.
+
+Matrix is best treated as an optional delivery and synchronization mechanism. Clients should retain other ways to discover records and recover after being offline or missing events.
 
 ### 5.2 XMPP
 
-**XMPP (Extensible Messaging and Presence Protocol)** is the older federated messaging protocol, still widely deployed. Its publish-subscribe extension (XEP-0060, PubSub) provides a mechanism for broadcasting structured data to subscribers — semantically similar to what Matrix rooms offer for Neusnet's gossip use case.
+**XMPP (Extensible Messaging and Presence Protocol)** is a federated messaging protocol with a publish-subscribe extension, [XEP-0060](https://xmpp.org/extensions/xep-0060.html), that provides a mechanism for broadcasting structured information to subscribers.
 
-XMPP PubSub nodes could serve as gossip channels for rating records and metadata file references, with Neusnet clients subscribing to nodes maintained by users they follow. This is a viable alternative to Matrix for deployments that prefer XMPP infrastructure, though Matrix is the more actively developed ecosystem for new decentralized applications.
+XMPP PubSub nodes could serve as gossip channels for signed review records, record retrieval URIs, endorsement-list updates, and other discovery notifications. Depending on the service's supported features, events may carry their payload directly or notify subscribers that new data is available elsewhere.
+
+XEP-0060 supports configurable node access models and optional persistence of published items. Clients must not assume that every PubSub service retains all published items or supports every optional feature. A client that relies on XMPP for notification should still have a way to retrieve missed records and reconcile its local cache.
+
+XMPP is a viable alternative to Matrix for deployments that prefer XMPP infrastructure. Neither protocol is required by the Neusnet review or identity protocols.
+
+### 5.3 libp2p Publish-Subscribe
+
+Where a deployment already uses libp2p, its publish-subscribe protocols can provide a peer-to-peer gossip mechanism without relying on a messaging service such as Matrix or XMPP.
+
+A topic can be used to announce newly issued review records, changes to an endorsement list, or other discovery events. The announcement may carry the full signed record or a reference through which peers can retrieve it.
+
+PubSub is a dissemination mechanism, not a durable storage guarantee. Peers may be offline, fail to receive a message, or join a topic after an announcement has already propagated. A deployment should pair real-time gossip with a way to request records and reconcile missed updates.
+
+The peer-discovery mechanism is also separate from PubSub itself: a peer must first discover and connect to other peers capable of exchanging messages on the relevant topic. See the [libp2p PubSub documentation](https://libp2p.io/docs/pubsub/).
 
 ---
 
@@ -164,73 +277,168 @@ XMPP PubSub nodes could serve as gossip channels for rating records and metadata
 
 ### 6.1 RSS and Atom
 
-**RSS** (Really Simple Syndication) and its successor **Atom** are pull-based XML feed formats that describe a sequence of items, each with a title, link, summary, and publication date. Their structure maps closely onto Neusnet post metadata:
+**RSS** and **Atom** are pull-based syndication formats for publishing feeds of externally hosted content. They are useful discovery sources for Neusnet clients and can also be used to publish Neusnet posts to conventional feed readers.
 
-| RSS/Atom field | Neusnet equivalent |
-|---------------|-------------------|
-| `<link>` or `<id>` | `id` (stable identifier) |
-| `<author>` | `author` |
-| `<title>` | `subject` |
-| `<summary>` / `<description>` | `summary` |
-| `<category>` | `tags` |
-| `<published>` | `timestamp` |
-| `<content>` or `<enclosure>` | `content` references |
+#### Reading RSS and Atom as content sources
 
-**Reading RSS/Atom as a content source:**
-A Neusnet client can subscribe to any RSS or Atom feed and ingest its items as Neusnet posts, using each item's `<link>` or `<id>` as the stable identifier. The Neusnet trust graph then provides curation over the feed. This is the lowest-friction path for bringing conventional web publishing (blogs, news sites, podcasts) into the Neusnet ecosystem — no changes required on the publisher's side.
+A Neusnet client can subscribe to any RSS or Atom feed and present its entries as external content in the client's own feed. When a user rates or tags an entry, the review can target the entry's external identifier directly. If the user wants to bring it into a Neusnet discussion, they can create a Forward post targeting that identifier.
 
-**Publishing Neusnet content as RSS/Atom:**
-A Neusnet client or hosting service can expose a user's posts as a standard RSS or Atom feed, making them consumable by conventional feed readers with no Neusnet software required. This provides a compatibility bridge for users who prefer traditional RSS readers while still participating in the Neusnet graph.
+For RSS, an item's `<link>` is generally the navigable URL for the item, while its optional `<guid>` is an identifier whose syntax is defined by the feed publisher. A GUID is not necessarily a URL. A client should prefer the link as a retrievable target when available, and may use a non-URL GUID as an opaque external identifier if its integration supports that convention.
 
-The simplicity of this integration — RSS subscribers require no Neusnet software, Neusnet clients require no RSS-specific configuration beyond a feed URL — makes it one of the most immediately practical interoperability paths.
+For Atom, an entry's `<id>` is a permanent, unique identifier, but Atom processors must not assume it is dereferenceable. An appropriate alternate `<link>` is generally the retrieval URI when one is provided.
+
+Feed title, summary, author, category, and publication-date fields can inform the client's display of the external item. They do not become Neusnet review fields, and an external feed's author does not automatically become the reviewer or a Neusnet user identity. See the [RSS 2.0 specification](https://www.rssboard.org/rss-specification) and [RFC 4287: The Atom Syndication Format](https://www.rfc-editor.org/rfc/rfc4287).
+
+#### Publishing Neusnet posts as RSS or Atom
+
+A client or hosting service can expose a user's public Neusnet posts as a standard RSS or Atom feed. This makes those posts discoverable by conventional feed readers without requiring those readers to implement the Neusnet review protocol.
+
+A published feed entry should identify the Neusnet post and provide a link to a URI through which a reader can retrieve or view it. The post's logical `review:` identifier may be used as an opaque stable identifier where the feed format permits it, but a dereferenceable link is still needed for readers to open the post.
+
+The feed should contain Neusnet posts, not every rating or tag review. A client may choose to provide separate feeds for other kinds of review activity, but those are distinct syndication views rather than the default content feed.
+
+Syndication is an interoperability and discovery convenience. It does not replace the signed review record or make RSS or Atom responsible for Neusnet identity, rating, or trust-graph computation.
 
 ---
 
 ## 7. Plain HTTP
 
-Any content hosted at a stable HTTPS URL is a valid Neusnet content reference. Plain HTTP hosting is the most widely available and easiest to set up, and is fully supported as a content substrate, with the explicit caveat that it provides none of the resilience or integrity guarantees of content-addressed storage.
+Any content available at a stable HTTP or HTTPS URI can be a Neusnet content target. Plain web hosting is the most widely available and easiest substrate to integrate with, and it enables Neusnet to begin working over the existing internet without requiring content to migrate.
 
-A post whose only content reference is an HTTPS URL depends entirely on that server remaining available and serving the same content. Clients should:
-- Warn users when a post's only content references are mutable URIs (HTTPS, IPNS content pointers)
-- Encourage authors to add IPFS CID references alongside HTTPS URLs for content they care about preserving
-- Where possible, opportunistically cache retrieved content locally so that a post remains viewable even if the origin server goes offline
+A review can target the external URI directly. If the content is mutable, the reviewer may include the optional `target_hash` specified in `reviews.md` §2.5 to identify the exact bytes they encountered.
 
-Plain HTTP hosting is appropriate for early experimentation, for bridging external content, and for publishers who control their own servers and are comfortable with the availability tradeoffs. It is not recommended as a sole hosting strategy for content intended to be durable.
+Clients should:
+
+- Treat ordinary HTTP and HTTPS targets as potentially mutable and dependent on the origin server's availability.
+- Verify a `target_hash` against retrieved bytes when the required content is available.
+- Distinguish a failed retrieval from an invalid review: a valid signed review may refer to content that is temporarily or permanently unavailable.
+- Consider caching content locally when useful and permitted.
+- Offer users a way to preserve important content through IPFS, BitTorrent, or another durable hosting substrate.
+
+HTTP cache validators such as ETags may help clients avoid unnecessary transfers, but they are not substitutes for the cryptographic `target_hash` when verifying a particular content snapshot.
+
+Plain HTTP hosting is appropriate for early experimentation, for reviewing external content, and for publishers who control their own servers and accept the availability tradeoffs. It is not recommended as the sole hosting strategy for material intended to remain available independently of one server.
 
 ---
 
 ## 8. Content Discovery and Gossip
 
-Knowing a post exists is a prerequisite to retrieving it. Neusnet uses several complementary mechanisms for content discovery:
+Hosting and discovery are related but distinct. A review can make a target known to a client without guaranteeing that the target's content is retrievable. Conversely, a client may discover externally hosted content through a platform feed or web link before encountering any Neusnet review of it.
 
-**Rating collection gossip:** Each user's rating collection includes a `cached` section containing rating records from their peers (see ratings.md §7). Clients retrieve a peer's rating collection and discover content that peer has rated — new post identifiers propagate through the network as rating activity spreads.
+Neusnet uses several complementary mechanisms for discovering review records and the content to which they refer.
 
-**Identity document crawl:** When a client discovers a new user identifier, it lazily resolves their identity document (see identity.md §5.3) and may traverse their publicly-rated content to bootstrap discovery.
+### 8.1 Review Record Exchange
 
-**Endorsement list:** A client's pinning set (Section 3.3) doubles as an endorsement list: the set of post metadata version identifiers a client has pinned is a machine-readable expression of what content it found worth preserving. Peers may request this list as a discovery feed — "what has this peer been pinning lately?" The format is specified in Section 8.1.
+Peers exchange original signed review records. The review protocol defines each individual review record as its wire-format unit; it does not require a separate `review_collection` envelope or distinguish an owner's own reviews from records cached from other reviewers.
 
-**Platform feeds:** For content sourced from Fediverse, RSS, or other external platforms, the platform's own feed mechanism serves as the discovery layer. The Neusnet client subscribes to feeds of interest and ingests new items as they appear.
+A transport may batch multiple records into one message or response for efficiency, but each record remains independently identifiable and verifiable.
 
-**Matrix / XMPP gossip rooms:** Peers participating in shared Matrix rooms or XMPP PubSub nodes receive real-time notifications of new posts and ratings from others in the room, complementing the pull-based rating collection gossip with a push-based notification channel.
+The recommended default is to exchange the **complete current public review records** that match a peer's request or synchronization criteria, rather than making the recipient first retrieve a list of identifiers and then separately fetch every record. This gives the recipient the signed content it needs to validate the review and incorporate it into the local graph.
 
-### 8.1 Endorsement List Format
+The `body` field means that records can vary significantly in size. Many ratings and tags will be small, but posts may contain longer text. Implementations should therefore:
 
-A client's pinning set is published as a signed **endorsement list** — a Neusnet JSON object that peers may retrieve to discover what content a user has found worth preserving. It serves as both a content discovery feed ("what has this peer been pinning lately?") and a verifiable record of endorsement.
+- Avoid assuming that every record is small enough to fit into one message or batch.
+- Support transport-level streaming, chunking, or separate transfer of unusually large records.
+- Where necessary, allow a peer to advertise a retrieval URI and let the recipient fetch the complete signed record separately.
+- Never treat an incomplete record or an unsigned projection of a record as though it were the complete signed review.
+
+The transport does not change the contents of a review record. Relays must preserve the original signed record so that recipients can verify its signature and reviewer identity.
+
+### 8.2 Cached Review Distribution
+
+Peers may serve not only their own current public review records but also **cached copies of review records** they have retrieved from other peers. This allows a client to obtain useful graph information from nearby or trusted peers without first contacting every original reviewer.
+
+A peer that caches a record is a relay, not the author of that record. It does not acquire the reviewer's authority or endorsement merely by preserving or forwarding the record.
+
+A client can use two complementary approaches:
+
+- **Fast approximate mode:** Cached records from proximal peers are available immediately and provide a useful working approximation of the graph.
+- **Lazy reconciliation:** The client contacts more distant peers and, where appropriate, original reviewers to discover newer records and update its local view.
+
+All exchanged records retain their original signatures. A valid signature establishes that the record was signed by the identified reviewer, but does not establish that the record is the newest one or that a peer has supplied every relevant record.
+
+When a client discovers multiple records for the same review identity tuple, it must apply the timestamp and supersedence rules in `reviews.md` §2.3. It must not prefer a record merely because it was received more recently from a peer.
+
+The default exchange can focus on each review's newest known record, with older history available when requested or when a client has a particular reason to retain it. A client may cache historical records for auditing or recovery, but only the newest known record determines the current review.
+
+Cached review distribution gives peers a way to provide useful local approximations of a broader graph. Clients should still treat aggregates as provisional: a cache may be incomplete or stale, and no peer can prove that it has supplied every relevant review or derivation.
+
+### 8.3 Discovering Referenced Content
+
+A review record can introduce a content target that a client has not encountered before. The target identifier tells the client what resource is being reviewed, but does not itself guarantee that the content is available or specify a single retrieval method for every possible identifier.
+
+Clients should attempt retrieval using the target's supported scheme or integration:
+
+- An IPFS CID can be retrieved from reachable IPFS providers.
+- A BitTorrent magnet URI can be used to discover and retrieve the corresponding torrent.
+- An HTTP or HTTPS URI can be fetched from the referenced server, subject to access restrictions.
+- An ActivityPub object URI or AT Protocol URI can be retrieved through the relevant platform's supported interfaces.
+- Other identifiers may require an application-specific resolver or adapter.
+
+If a review includes a `target_hash`, clients can verify retrieved content against that signed assertion. The hash does not locate the content or prove that it remains available.
+
+A Neusnet post targeting an external URI is a reference to that resource. The post's own body is contained in its signed review record; the external resource remains separately hosted.
+
+### 8.4 Identity Document Discovery
+
+When a client encounters a Neusnet user identifier, it may lazily resolve that user's identity document using the mechanism specified in `identity.md`.
+
+For a native Neusnet identity, the user's IPNS name resolves to the directory containing:
+
+- `identity.json`
+- `endorsements.json`
+- `rotations/`
+
+The identity document provides the information needed to identify and present the user. The endorsement list provides an additional discovery path for public review records and content that user has chosen to advertise.
+
+Identity-document discovery is not a prerequisite for accepting a review record. A client can validate and compute with a review using its `reviewer` identifier and signature even if the user's profile information has not yet been retrieved.
+
+Clients should not automatically crawl every item associated with every known user. Discovery should be guided by user preferences, graph relationships, local resource limits, and the content the client is currently trying to retrieve.
+
+### 8.5 Notifications and Reconciliation
+
+Gossip and messaging protocols can notify peers that new review records or updated discovery information are available.
+
+A notification can carry the complete signed record or identify where the recipient can retrieve it. Notifications are useful for reducing discovery latency, but should not be treated as durable proof that the recipient has received every update.
+
+A peer may be offline, join a channel after an event was published, or use a transport that does not retain old events. Clients therefore need a way to reconcile their local cache against peers, endorsement lists, or other discovery sources after reconnecting.
+
+Where a transport supports persistent event history, clients may use it to recover missed updates. Where it does not, clients can use notifications as prompts to request current records.
+
+Notifications do not determine review supersedence. The review protocol's record identity and timestamp rules remain authoritative.
+
+### 8.6 Endorsement List Format
+
+A user's pinning and preservation choices can be shared through a signed **endorsement list**. The list advertises resources the user is willing to help make available and gives peers a way to discover records and content they might otherwise not encounter.
+
+The endorsement list is not a rating and does not create an inference rule. It is a discovery and availability signal. A resource's presence in an endorsement list does not necessarily mean that its owner has numerically rated it positively; the resource may have been pinned for caching, archival, or other practical reasons.
+
+The list should contain only resources the user intentionally chooses to advertise. It should not automatically expose every item stored in a local cache or every resource the user has privately accessed.
+
+A list is a signed JSON object:
 
 ```json
 {
   "neusnet_version": 1,
-  "type":            "endorsement_list",
-  "owner":           "<user identifier>",
-  "generated":       <unix timestamp>,
+  "type": "endorsement_list",
+  "owner": "<user identifier>",
+  "generated": 0,
   "entries": [
     {
-      "id":          "<stable post identifier>",
-      "version_id":  "<version identifier (CID or equivalent)>",
-      "pinned_at":   <unix timestamp>
+      "kind": "review_record",
+      "review_id": "review:<digest>",
+      "record_uri": "ipfs://<cid>",
+      "pinned_at": 0
+    },
+    {
+      "kind": "content",
+      "target": "<content identifier>",
+      "target_hash": "sha256:<hexdigest>",
+      "content_uri": "ipfs://<cid>",
+      "pinned_at": 0
     }
   ],
-  "signature":       "<signature over all other fields>"
+  "signature": "<signature over all other fields>"
 }
 ```
 
@@ -238,33 +446,59 @@ A client's pinning set is published as a signed **endorsement list** — a Neusn
 
 **`type`** — string. Must be `"endorsement_list"`.
 
-**`owner`** — string. The user identifier of the client publishing this list. Must match the key used to produce the `signature`.
+**`owner`** — string. The user identifier of the person publishing this list. Must match the identity used to produce the `signature`.
 
-**`generated`** — integer. Unix timestamp of when this snapshot of the pinning set was produced. Peers use this to assess freshness and decide whether to request an updated copy.
+**`generated`** — integer. Unix timestamp indicating when this snapshot of the endorsement list was produced. Peers may use it to assess freshness and decide whether to request an updated copy.
 
-**`entries`** — array. The list of pinned items. Each entry contains:
-- **`id`** — the stable post identifier (`id` field from the post's metadata file), allowing peers to associate this entry with a known post without fetching the version.
-- **`version_id`** — the specific version identifier (CID or substrate equivalent) that is pinned. This is what peers use to actually retrieve the content.
-- **`pinned_at`** — Unix timestamp of when this item was added to the pinning set.
+**`entries`** — array. Each entry describes a public resource the owner is advertising.
 
-**`signature`** — string. Cryptographic signature over all other fields in JCS canonical form, using the owner's identity substrate signing algorithm (see identity.md §4).
+An entry with `kind: "review_record"` contains:
 
-The endorsement list is published at a fixed path under the user's IPNS directory root (see identity.md §5.3):
+- **`review_id`** — the stable logical review identifier derived from the review's identity tuple, as specified in `reviews.md` §2.6. This identifies the logical review, including a Neusnet post, independently of any particular signed version.
+- **`record_uri`** — optional URI through which the particular signed review record can be retrieved. This may be an IPFS URI or another supported retrieval location. It identifies a specific signed record, not the logical review across all its versions. If omitted, a peer may request the record through the owner's available peer-exchange mechanisms.
+- **`pinned_at`** — integer. Unix timestamp indicating when the owner added this record to the advertised preservation set.
 
-```
+An entry with `kind: "content"` contains:
+
+- **`target`** — the content identifier being advertised. This is the logical target identifier used by Neusnet reviews.
+- **`target_hash`** — optional string. The hash of the exact content payload being preserved, using the `algorithm:hexdigest` format described in `reviews.md` §2.5.
+- **`content_uri`** — optional URI through which the preserved content can be retrieved. This may differ from the logical target identifier; for example, the target may be an HTTPS URL while the advertised preserved copy is available through IPFS.
+- **`pinned_at`** — integer. Unix timestamp indicating when the owner added this content to the advertised preservation set.
+
+A recipient should distinguish the logical identifier from the retrieval URI. For a review record, the `review_id` identifies the logical review while `record_uri` locates a particular signed version. For external content, `target` identifies the content being reviewed while `content_uri` locates an available copy of the payload.
+
+When a recipient retrieves a review record from an endorsement list, it must validate the record's signature and apply the review protocol's supersedence rules. The list itself does not make a record current or override a newer record obtained elsewhere.
+
+**`signature`** — string. Cryptographic signature over all other fields in JCS canonical form, using the owner's identity-substrate signing algorithm (see `identity.md` §4).
+
+The endorsement list is published at the following path under the user's IPNS directory root, as specified in `identity.md` §5.3:
+
+```text
 ipns://<user's IPNS name>/endorsements.json
 ```
 
-This makes it discoverable by any peer who knows the user's public key, using the same derivation formula as the identity document. No separate lookup or coordination is required.
+This makes it discoverable by any peer that knows the user's identity identifier and can resolve the corresponding identity directory.
 
-Clients should regenerate and republish their endorsement list periodically as their pinning set changes. The appropriate frequency is a matter of implementation preference — more frequent updates give peers fresher discovery data at the cost of more IPNS writes. A reasonable default is to republish whenever the pinning set changes, batching rapid changes with a short debounce delay.
+Clients should regenerate and republish their endorsement list when the advertised set changes, batching rapid changes with a short debounce delay. They should also republish periodically so peers can distinguish a current list from a stale one. The exact intervals are implementation choices; a reasonable starting point is to batch changes for approximately one minute and to publish a refreshed snapshot at least daily.
 
-Peers should import endorsement lists from users with positive effective affinity, treating new entries as candidate content to fetch and evaluate. Entries from high-affinity peers carry more weight as discovery signals than those from lower-affinity peers, consistent with the trust graph model throughout the rest of the protocol.
+Peers may request endorsement lists from peers the client positively rates in the relevant dimension. For general discovery, clients can use the root dimension to identify peers whose overall judgmsent they tend to trust. For category-specific discovery, clients can use affinity in the selected category. There is no single category-independent affinity that must determine every discovery decision.
+
+The list may include current public null-valued records with no body. These withdrawal records may be essential to prevent an older rating or post from being resurrected, so they shouldn't be discarded merely because they no longer contain active content.
+
+A client may use newly discovered entries as candidates for retrieval and evaluation. Inclusion in a peer's endorsement list should not cause content to bypass the receiving user's own rating and visibility thresholds.
 
 ---
 
 ## 9. Open Questions
 
-**9.1 ActivityPub bridge specification.** The ActivityPub integration described in Section 4.1 is described at a high level. A concrete bridge specification — mapping ActivityPub activity types to Neusnet metadata fields and vice versa, handling identity binding between ActivityPub actors and Neusnet user identifiers, and specifying how ratings translate to ActivityPub likes or reactions — would be needed before implementation. This is complex enough to warrant its own future document.
+**9.1 Peer synchronization protocol.** The review protocol defines signed review records and how current records supersede older versions, but does not yet define a complete peer synchronization protocol. A future specification may need to define requests for records by reviewer, target, or review identifier; efficient change discovery; cursors or other incremental synchronization mechanisms; and how peers negotiate large record transfers.
 
-**9.2 Matrix room conventions.** If Matrix is used as a gossip substrate (Section 5.1), conventions for room structure, event types, and access control need to be specified. The recommended direction is that gossip rooms should be invite-only, with membership seeded from the local user's positive-affinity peer set — joining a gossip room with a peer is itself an expression of trust, and open rooms would be vulnerable to spam and Sybil flooding. Each client would maintain one gossip room per proximal peer cluster rather than one global room. The mapping between trust graph topology and room membership structure needs fuller specification before implementation.
+**9.2 Endorsement list evolution.** The current endorsement-list format provides a signed snapshot of advertised resources. Future implementations may need conventions for list size limits, removal and expiration of entries, pagination, and more efficient partial updates. A resource's removal from a list should not be interpreted as a retraction of its underlying review or as a guarantee that all peers delete their copies.
+
+**9.3 External identifier conventions.** Different platforms and content systems expose identifiers with different stability, canonicalization, and retrieval properties. The review protocol permits supported content identifiers but does not define a universal normalization scheme for every external platform. Specific adapters will need to document their identifier conventions and how they resolve content.
+
+**9.4 ActivityPub bridge specification.** The ActivityPub integration described in Section 4.1 is high-level. A concrete bridge specification would need to define supported ActivityPub object and activity types, identifier handling, content visibility, cross-publication behavior, and optional mappings for platform reactions. This is complex enough to warrant its own future document.
+
+**9.5 Matrix room conventions.** If Matrix is used as a gossip substrate, conventions for room structure, custom event types, and access control need further specification. A client may seed rooms from its peer relationships, but room membership should remain a transport choice rather than an implicit Neusnet trust relationship.
+
+**9.6 Pinning and preservation policy.** The protocol does not dictate which resources clients preserve or for how long. Implementation experience will be needed to establish useful defaults for storage limits, large media, remote pinning, cache expiration, and the relationship between a user's local pinning choices and the resources they advertise to peers.
