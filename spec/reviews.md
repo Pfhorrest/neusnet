@@ -38,7 +38,7 @@ The dimension determines whether a review is a rating, tag, or post. The presenc
 
 A body accompanying a rating or tag does not turn that rating or tag into a post. It remains text belonging to that individual review.
 
-A body can be plain text or HTML. HTML permits a post to combine textual content with references to separately hosted media, such as images, audio, or video. The signed body contains the markup and resource identifiers; the referenced media payloads need not be included in the review record.
+A body is a text string whose interpretation is identified by the optional `body_format` field. The protocol does not restrict that field to a closed list of formats. Plain text, Markdown, and HTML are examples of supported formats, and implementations may support additional formats. Formats that reference separately hosted media can include those references in the body without including the media payloads in the review record itself.
 
 A numerical rating value expresses the degree to which the reviewer evaluates or associates the target with the relevant category. Ratings in the root category provide general evaluation. Tags in ordinary categories provide more specific organization and association.
 
@@ -137,7 +137,7 @@ A review record is a signed data structure representing one user's current or hi
   "dimension":     "<root category | normalized category | hash category>",
   "value":         <number in [-1, +1] | null>,
   "body":          "<text>",
-  "body_format":   "<text/plain | text/html>",
+  "body_format":   "<media type with optional parameters>",
   "timestamp":     <unix timestamp, integer seconds>,
   "public":        <boolean>,
   "signature":     "<cryptographic signature over all other fields>"
@@ -176,14 +176,17 @@ The root and hash forms are special category identifiers. They are not ordinary 
 
 An active post must have a nonempty body. A later record may omit the body to withdraw the post while retaining its identity tuple and issuing a null value. A rating or tag may have a body, but that does not make it a post.
 
-**`body_format`** — optional string. Identifies how the `body` is to be interpreted. The defined values are:
+**`body_format`** — optional string. Identifies the media type of the `body`, including any format parameters. It is not restricted to a closed list of protocol-defined values. Common examples include:
 
 - `"text/plain"` — plain text. This is the default when `body_format` is omitted.
-- `"text/html"` — HTML markup.
+- `"text/markdown; charset=utf-8; variant=CommonMark"` — Markdown using the CommonMark variant.
+- `"text/html; charset=utf-8"` — HTML markup.
 
-The field must be omitted when `body` is absent. A client that does not support a particular body format must not interpret it as another format or execute it as active content. It may preserve and forward a signed record with an unsupported body format without rendering that body.
+Other registered or application-specific media types may be used as implementations support them. The relevant media type defines how its body is to be interpreted and whether any parameters are required.
 
-An explicit `"text/plain"` value has the same meaning as omitting `body_format`. Clients should normally omit the field for plain-text bodies.
+The field must be omitted when `body` is absent. If `body_format` is omitted, the body is interpreted as plain text. An explicit `"text/plain"` value has the same meaning as omission, and clients should normally omit the field for plain-text bodies.
+
+A client that does not support a particular body format must not interpret it as another format or execute it as active content. It may preserve and forward a signed record with an unsupported body format without rendering that body.
 
 **`timestamp`** — integer. Unix timestamp (seconds since epoch) at which this particular record was issued. Used to determine which record is current for a given reviewer-target-dimension tuple. It is not used as a recency weight in aggregation.
 
@@ -247,7 +250,8 @@ Where:
 - `timestamp` is the Unix timestamp in seconds from the initial review record that creates the post.
 - `body` is the exact initial body string encoded as represented in the JSON object, without Unicode normalization.
 - `body_format` defaults to `"text/plain"` when omitted.
-- When the initial body format is `"text/html"`, the JCS object used for this hash calculation also includes `"body_format": "text/html"`. For the default plain-text format, the field is omitted from the hash input, preserving the existing derivation for plain-text posts.
+- When the initial body format is anything other than `"text/plain"`, the JCS object used for this hash calculation also includes `"body_format"` with the exact string value from the initial record. This includes formats such as HTML and Markdown. For the default plain-text format, the field is omitted from the hash input, preserving the existing derivation for plain-text posts.
+- The `body_format` value is included as represented in the signed record. Clients should use consistent media type spelling and parameter ordering; different strings that happen to be semantically equivalent may produce different hash-category identifiers.
 - `JCS` is the JSON Canonicalization Scheme specified by [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785).
 - The SHA-256 digest is encoded as lowercase hexadecimal.
 
@@ -420,17 +424,34 @@ The review identifier is a logical identifier, not a content hash of the latest 
 
 Clients must reject a review that directly targets itself. The protocol does not define a mechanism for creating cyclic review-target relationships.
 
-### 2.7 Body Formats and HTML
+### 2.7 Body Formats and Rendering
 
-The `body` field contains the text accompanying a review or the content of a post. Its format is indicated by `body_format` as specified in §2.1.
+The `body` field contains the text accompanying a review or the content of a post. Its format is identified by `body_format` as specified in §2.1.
 
-If `body_format` is omitted, the body is plain text. The protocol also defines `text/html` for bodies that contain HTML markup.
+The protocol uses media types to identify body formats rather than enumerating a fixed set of permitted formats. This allows additional formats to be introduced and supported by clients without requiring a new review-record type or protocol version.
 
-The body is part of the signed review record. Its exact string representation, including markup and URI references, is covered by the review signature. The protocol does not require clients to normalize, rewrite, or canonicalize HTML before signing or verifying the record.
+If `body_format` is omitted, the body is plain text (`text/plain`). Explicit `text/plain` has the same meaning. Other formats must be identified explicitly. For example:
+
+- `text/markdown; charset=utf-8; variant=CommonMark` identifies a Markdown body using CommonMark.
+- `text/html; charset=utf-8` identifies an HTML body.
+
+The `text/markdown` media type is registered by [RFC 7763](https://www.rfc-editor.org/rfc/rfc7763). It uses a `charset` parameter and supports an optional `variant` parameter. The CommonMark variant is registered under the guidance in [RFC 7764](https://www.rfc-editor.org/rfc/rfc7764) and the [IANA Markdown Variants registry](https://www.iana.org/assignments/markdown-variants/markdown-variants.xhtml).
+
+The `body` value remains a string in the JSON review record. The format identifier describes how that string is to be interpreted; it does not turn the field into a container for arbitrary binary data. Larger media payloads should be hosted separately and referenced from the body where the format supports such references.
+
+The body is part of the signed review record. Its exact string representation, including markup, formatting syntax, and URI references, is covered by the review signature. The protocol does not require clients to normalize, rewrite, or canonicalize the body before signing or verifying the record.
 
 #### Plain text
 
 Plain-text bodies are suitable for ordinary explanations, comments, descriptions, and posts. Clients may apply their own presentation conventions for line breaks, links, and other formatting, but must not interpret plain text as executable markup.
+
+#### Markdown
+
+Markdown provides a convenient authoring format for formatted text while remaining readable in its source form. Clients may support a registered Markdown variant such as CommonMark, identified with an explicit media type and parameters.
+
+Markdown variants can differ in syntax and rendering behavior. A client must interpret a body according to its stated variant rather than silently substituting a different Markdown dialect. If a client does not support the stated variant, it may preserve and forward the signed record without rendering its body.
+
+CommonMark permits raw HTML in Markdown source. A client may disable raw HTML or render it only after applying the same safety restrictions it uses for HTML bodies. Markdown-generated links, images, and other rendered elements should likewise be subject to the client's ordinary resource-loading and security policies.
 
 #### HTML
 
@@ -450,24 +471,24 @@ The protocol does not guarantee that every browser can resolve every URI scheme 
 
 HTML's media-source selection features can help clients choose among supported formats and media variants. They are not a universal guarantee that a failed network request will fall back to another mirror. Clients may provide additional URI-resolution and retry behavior where useful.
 
-#### Safe rendering
+#### Safe rendering and unsupported formats
 
-HTML bodies are untrusted input, even when their signatures are valid. The signature establishes the identity of the reviewer; it does not establish that the HTML is safe to execute or render without restriction.
+All bodies are untrusted input, regardless of whether their signatures are valid. A signature establishes the identity of the reviewer; it does not establish that the body's contents are safe to render or execute.
 
-Clients that render HTML must sanitize it and apply a restricted rendering policy. At a minimum, they should:
+Clients that render HTML, Markdown containing raw HTML, or other formats capable of producing active markup must apply a safe rendering policy. At a minimum, they should:
 
 - Remove or disable scripts and event-handler attributes.
 - Disable forms and other active content that can perform actions.
-- Prevent untrusted HTML from accessing the client application's privileged context.
+- Prevent untrusted content from accessing the client application's privileged context.
 - Restrict embedded frames, objects, and other active embedded content.
 - Provide user control over remote resource loading, especially when loading a resource could disclose the user's IP address, browsing activity, or other information.
 - Resolve non-HTTP resource schemes only through explicitly supported handlers.
 
-A client may support a safe subset of HTML rather than every feature of the HTML standard. It should preserve the original signed body separately from any sanitized or transformed representation used for display.
+A client may support a safe subset of a format rather than every feature of that format. It should preserve the original signed body separately from any sanitized or transformed representation used for display.
 
 Sanitization must not rewrite the signed record itself. The original body and its `body_format` remain the values covered by the signature. A client applies its rendering policy after verifying the record.
 
-A client that does not support HTML may preserve and forward the signed record without rendering its body. It must not silently display HTML markup as though it were plain text or execute it as active content.
+A client that does not support a body's format must not silently display that body as plain text, reinterpret it as HTML or Markdown, or execute it as active content. It may preserve and forward the signed record without rendering the body.
 
 ---
 
@@ -1267,7 +1288,7 @@ No batch or transport representation may contain a record with `public: false`. 
 
 ## 8. Open Questions
 
-**8.1 HTML rendering profile.** The protocol permits `text/html` bodies, but does not prescribe one complete sanitization allowlist or rendering sandbox. Clients will need to converge on safe defaults for supported HTML elements, media sources, styles, link behavior, and remote resource loading. Clients should not assume that a signed HTML body is safe to render without sanitization.
+**8.1 Rich-format rendering profiles.** The protocol allows open-ended body formats but does not prescribe a complete rendering profile for HTML, Markdown, or other rich formats. Clients will need safe defaults for supported syntax, embedded resources, styles, link behavior, and remote resource loading. Clients should not assume that a signed body is safe to render without format-appropriate restrictions.
 
 **8.2 Category input normalization.** The canonical category format is specified in Section 6. Clients may provide convenient user-facing transformations of punctuation where the intended word boundaries are clear. Further implementation experience may help refine recommended input behavior without changing the canonical wire format.
 
