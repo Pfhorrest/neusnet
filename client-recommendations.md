@@ -30,9 +30,21 @@ The aggregate root rating is viewer-relative, not a universal score. Two users m
 
 ### Body Formats and Embedded Media
 
-The protocol can represent a body as plain text or HTML. Clients should support plain-text bodies and may support HTML bodies for richer presentation, including embedded images, audio, and video.
+The protocol supports open-ended body formats identified by media types. Clients should support plain text and should consider supporting Markdown and HTML for richer presentation.
 
-HTML bodies are signed content, but signatures do not make markup safe. Clients should sanitize HTML before rendering, disable scripts and unsafe active content, and give users control over loading remote resources. A client may use IPFS-aware resolution or a BitTorrent integration to display media referenced by an HTML body, where supported. See `reviews.md` §2.7 and `hosting.md` §3.3.
+For new composition, **CommonMark Markdown is a sensible default**. It provides familiar formatting while remaining readable in its source form. A client using this default should explicitly identify the format as:
+
+`text/markdown; charset=utf-8; variant=CommonMark`
+
+This is a client authoring default, not the protocol default: when `body_format` is omitted, the protocol continues to interpret the body as plain text. Clients should preserve that distinction when reading older records and creating new ones.
+
+Clients may also offer HTML composition or other formats. HTML can combine text with references to separately hosted images, audio, and video. These media payloads need not be included in the signed review record itself.
+
+A client that encounters a format or Markdown variant it does not support should preserve and forward the signed record without rendering its body. It should not silently reinterpret an unknown format as plain text, HTML, or a different Markdown dialect.
+
+Markdown bodies may contain raw HTML. Clients should either disable raw HTML or sanitize it using the same safety restrictions applied to HTML bodies. Markdown-generated links, images, and other embedded resources should also be subject to the client's ordinary security and resource-loading policies.
+
+HTML bodies are signed content, but signatures do not make markup safe. Clients should sanitize HTML before rendering, disable scripts and unsafe active content, and give users control over loading remote resources. A client may use IPFS-aware resolution or a BitTorrent integration to display media referenced by a supported body format, where appropriate. See `reviews.md` §2.7 and `hosting.md` §3.3.
 
 A client should distinguish media embedded within a post from media that is the target of a Forward post. In the former case, the media is part of the post's presentation alongside its text. In the latter, the external resource is the subject of the post, and the body comments on it.
 
@@ -50,7 +62,7 @@ Clients should offer clear composition actions for the three common kinds of con
 
 Each action creates a review in a new hash category, with the post's text in `body`. The post receives its own stable review identifier and can subsequently be rated, tagged, or targeted by replies.
 
-A forward refers to the external resource; it does not imply copying the resource into Neusnet or changing where it is hosted. A client may retrieve and display a preview, subject to availability and access restrictions. A user may also rate or tag an external resource directly without creating a forward post. Those ratings and tags do not themselves become posts.
+A Forward refers to the external resource; it does not imply copying the resource into Neusnet or changing where it is hosted. A client may retrieve and display a preview, subject to availability and access restrictions. A user may also rate or tag an external resource directly without creating a Forward post. Those ratings and tags do not themselves become posts.
 
 Likewise, a user can rate or tag an existing Neusnet post without replying to it. Such a rating or tag targets the post's review identifier but uses the root or an ordinary category as its dimension. It is not a Reply post.
 
@@ -60,8 +72,27 @@ When a user adds explanatory text to a rating or tag, the interface should make 
 
 However, when a user is composing a post, clients should offer an interface for the user to easily issue a specified rating and tags of their own post immediately upon submission, so as to link their post immediately into the trust graph for others to discover. An automatic +1 self-rating in the root dimension is a reasonable default, implying the post author's endorsement of their own post; they may always issue an updated null, neutral, or even negative rating if they wish to later disavow it.
 
----
+### Reactions
 
+Clients may optionally provide a lightweight reaction interface by recognizing certain Reply posts as reactions rather than displaying them as ordinary text replies.
+
+Under this convention, a Reply post is a reaction when:
+
+- Its body consists solely of one recognized emoji grapheme cluster, with no surrounding text or whitespace.
+- Its body format is plain text (either explicitly identified as `text/plain` or left unspecified, which has the same protocol meaning).
+- Its numerical value is `null`, so the post does not introduce a numerical rating triangle.
+
+The term *grapheme cluster* matters here: a visually single emoji may consist of multiple Unicode code points. For example, flags, skin-tone variants, and joined emoji sequences should be recognized as individual emoji where the relevant Unicode emoji rules define them as such. Clients should not rely on the body containing exactly one Unicode code point. See [Unicode Technical Standard #51](https://unicode.org/reports/tr51/).
+
+An emoji picker can create a reaction by issuing an ordinary Reply post whose body is the chosen emoji and whose value is null. The record still has its own hash category and review identifier, and remains a signed post targeting the post being reacted to.
+
+A client that supports this convention may display such posts as reactions associated with the parent post, grouping identical emoji together and showing who used them. It may also provide a way to reveal or navigate to the underlying reply records.
+
+This is strictly a client interpretation of ordinary posts. The protocol does not introduce a separate reaction record type, reaction field, or reaction-specific inference rule. Clients that do not implement the convention can simply display the records as emoji-only replies.
+
+An author who wants an emoji to appear as ordinary reply text can include additional text with it, or use a numerical value if they intend the post to participate in the review graph. A client may also let users disable reaction-style presentation.
+
+Withdrawing a reaction uses the ordinary review supersedence mechanism: the author issues a newer record for that same post identity with a null value and no body. A client may expose this as a remove-reaction action. Distinct reaction posts remain distinct contributions, even when they contain the same emoji and target the same parent post.
 
 ---
 
@@ -234,6 +265,7 @@ The practical capabilities of any integration depend on the host platform's avai
 Where a platform offers verifiable identity information, clients may use it to help users recognize content authors. They should not automatically turn ratings of external content into ratings of its author.
 
 Clients should also preserve the distinction between the platform's own replies and Neusnet posts targeting platform content. They can present both together when useful, but should make each contribution's source and identity clear.
+
 ## Personal AI Proxies
 
 A more speculative but potentially powerful client feature is allowing a user to run an AI agent, modeled on their own behavior, as a **separate Neusnet identity** that acts on their behalf within configurable bounds. This section describes two possible modes of operation and safeguards that could make them compatible with the trust model.
