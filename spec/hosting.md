@@ -125,7 +125,7 @@ A Neusnet post can include text and embedded media in its `body`. The body is pa
 
 This is distinct from a Forward post that targets an external media resource. In a Forward post, the external resource is the post's target and the body comments on it. In an embedded-media post, the media is part of the presentation of the post itself, alongside its textual content.
 
-When `body_format` is `text/html`, a post can use ordinary HTML media elements to reference external resources. For example:
+When `body_format` is `text/html`, or identifies a Markdown format that supports raw HTML, a post can use ordinary HTML media elements to reference external resources. For example:
 
 ```html
 <p>A short introduction to the video:</p>
@@ -159,6 +159,38 @@ Clients should provide configurable pinning and retention policies. These polici
 A reasonable default is to retain current public review records that contribute to the local graph, including current records with null values and no body. Such records may be necessary to prevent older signed versions from being resurrected. Historical superseded records need not be retained or exchanged by default, though clients may preserve them for auditing or recovery.
 
 When resources are limited, a client may prioritize which records to cache or pin and may provide only a partial view of the graph. It should not present such a view as complete. In particular, a client that discards current records or tombstones may later rediscover stale versions and must take care not to treat them as current merely because the superseding record has been forgotten locally.
+
+#### Derivation distance and retention priority
+
+The review protocol assigns each derivation a distance and a corresponding distance weight:
+
+`w(d, δ) = 1` when `d = 0`
+
+`w(d, δ) = δ^d` when `d > 0`
+
+Here, `d` is the derivation's distance and `δ` is the evaluator's configured distance-weighting parameter. Direct evidence has weight 1, while more distant derivations receive progressively less weight when `δ` is below 1.
+
+A client may use these weights as one signal when deciding which derivations to explore and which supporting review records to cache or pin. It may also offer a configurable **minimum distance-weight threshold**, `ε`, in the range [0, 1]. Under this policy, derivations with `w(d, δ) >= ε` are considered sufficiently close to receive priority for computation and preservation. The comparison is inclusive.
+
+This threshold is a local resource-management policy, not a new protocol aggregation parameter. It does not replace or change `δ`, and it need not be the same across clients. Setting `ε = 0` disables this cutoff: even derivations with zero distance weight remain eligible for priority. A higher threshold favors nearer derivations.
+
+The relationship between the two settings has some useful consequences:
+
+- When `δ = 1`, every distance layer has weight 1, so a threshold in [0, 1] does not exclude derivations based on distance.
+- When `δ = 0`, only distance-zero derivations have positive weight. A positive threshold therefore prioritizes only direct derivations, while a threshold of zero also includes more distant derivations with zero weight.
+- For intermediate values of `δ`, the threshold corresponds to a maximum distance beyond which derivations no longer qualify, subject to the chosen values of `δ` and `ε`.
+
+Distance is a property of a derivation in the context of a particular evaluator, target, and dimension. It is not an intrinsic property of an individual review record. The same record may support many derivations at different distances and in different parts of the graph. Its local usefulness therefore depends on which views and aggregates the client is trying to support.
+
+A client can use the greatest distance weight among the currently known relevant derivations supported by a record as one practical measure of that record's local priority. It may also consider how many useful derivations the record supports, which views the user cares about, and the cost of retaining or retrieving the record. These are local heuristics; they do not establish a universal ranking of records.
+
+A distance-weight threshold should not be treated as proof that a record is permanently useless. The graph is open-ended: newly discovered records may create new derivations, including shorter or otherwise more useful ones that depend on a record the client had previously considered unimportant. Clients should avoid irreversibly discarding records solely because no currently known derivation involving them meets the threshold.
+
+In particular, current null-valued records needed to prevent older versions from being resurrected should be preserved independently of this cutoff. A tombstone remains important for synchronization even when it contributes no rating triangle or currently useful derivation, and so cannot have any distance weight calculated for it.
+
+A client that uses a threshold to omit derivations from its local calculations is calculating with a restricted set of derivations. Such results are partial and should be treated accordingly. This matters especially because the aggregation formula's shared normalizer includes all represented distance layers, including layers whose direct distance weight is zero. Excluding derivations or entire layers can therefore affect an aggregate through normalization as well as by omitting their direct weighted contributions. The threshold does not authorize a client to silently redefine the aggregation formula.
+
+A client may also use its local distance-weight policy as one consideration when choosing which current public records to advertise in its optional review index. Such a choice is a publisher's local availability policy, not a statement that unadvertised records are unimportant or irrelevant to other users. A different client's graph, interests, and `δ` setting may make those records useful to it.
 
 **Referenced media and other large payloads** can be handled separately. A client may use its visibility threshold, selected categories, explicit user choices, file-size limits, and storage availability to decide which payloads to retrieve and pin. A post can remain available as a signed review record even when the client defers retrieving its embedded media.
 
@@ -251,7 +283,7 @@ A transport may batch multiple records into one message or response for efficien
 
 The recommended default is to exchange the **complete current public review records** that match a peer's request or synchronization criteria, rather than making the recipient first retrieve a list of identifiers and then separately fetch every record. This gives the recipient the signed content it needs to validate the review and incorporate it into the local graph.
 
-The `body` field means that records can vary significantly in size. Many ratings and tags will be small, but posts may contain longer text or HTML. Implementations should therefore:
+The `body` field means that records can vary significantly in size. Many ratings and tags will be small, but posts may contain longer text in different supported formats, including plain text, Markdown, and HTML. Implementations should therefore:
 
 - Avoid assuming that every record is small enough to fit into one message or batch.
 - Support transport-level streaming, chunking, or separate transfer of unusually large records.
@@ -283,6 +315,8 @@ Cached review distribution gives peers a way to provide useful local approximati
 
 Clients may prioritize which peers to contact based on their own trust graphs. They should not, however, treat a review as useless or discard it merely because its value is negative or its reviewer has negative affinity. Negative contributions, zero-valued contributions, and records from negatively rated users can all play important roles in the inference and aggregation rules.
 
+Clients may also use local derivation-distance policies, as described in §3.4, when prioritizing the retrieval, caching, or exchange of records. Such policies depend on the client's own graph, settings, and interests; they do not establish a universal measure of a record's importance to other peers. Clients should preserve current records needed for supersedence and retraction even when those records do not currently support a derivation above a local threshold.
+
 ### 6.3 Discovering Referenced Content
 
 A review record can introduce a content target that a client has not encountered before. The target identifier may itself provide a retrieval mechanism, or may require a client-specific resolver.
@@ -299,7 +333,7 @@ If a review includes a `target_hash`, clients can verify retrieved content again
 
 A Neusnet post targeting an external URI is a reference to that resource. The post's own body is contained in its signed review record; the external resource remains separately hosted.
 
-When an HTML post body embeds external media, the references in the body are additional resource identifiers. A client can resolve them using the same storage and retrieval mechanisms described in this document. Their availability is independent of the availability of the Neusnet post record itself.
+When a supported body format embeds or references external media, those references are additional resource identifiers. A client can resolve them using the same storage and retrieval mechanisms described in this document. Their availability is independent of the availability of the Neusnet post record itself.
 
 ### 6.4 Identity Document Discovery
 
@@ -335,7 +369,7 @@ A **public review index** is an optional, signed list of published review record
 
 For example, a user might publish their Neusnet records as individual JSON files on an ordinary HTTPS server. Another client that knows the user's identity could retrieve a single signed index from a well-known location and use it to discover the HTTPS URIs of the user's published review records. Without an index or a separate API, the client might know where the user's identity document is hosted but have no standardized way to discover the individual records.
 
-When peers already exchange review records directly through gossip or another peer-to-peer synchronization mechanism, a separate index is generally unnecessary. The records themselves convey their contents and target identifiers, including any external media URIs embedded in HTML bodies. The index is a fallback publication and discovery mechanism, not an alternative source of review authority and not a required part of peer-to-peer exchange.
+When peers already exchange review records directly through gossip or another peer-to-peer synchronization mechanism, a separate index is generally unnecessary. The records themselves convey their contents and target identifiers, including any external media URIs embedded in supported body formats. The index is a fallback publication and discovery mechanism, not an alternative source of review authority and not a required part of peer-to-peer exchange.
 
 The index is not a rating and does not create an inference rule. It advertises record availability. A resource's presence in an index does not necessarily mean that its publisher has numerically rated it positively; the publisher may have retained or hosted it for archival, caching, or other practical reasons.
 
@@ -388,6 +422,8 @@ The path is retained for continuity with the current identity document. The obje
 
 A pinning set is a natural default source for constructing a public review index: a client will often want to advertise the review records it has deliberately retained and is prepared to serve. But pinning and publishing are separate choices. A client may publish only a selected subset of its pinning set, include records it can serve without locally pinning them, or decline to publish an index altogether. The index should not automatically disclose every item in a local cache or every resource the user has privately accessed.
 
+A publisher may use local retention policies, including a derivation-distance threshold, as one consideration when selecting records for publication. Because that policy reflects the publisher's own graph and preferences, the index should not be presented as an exhaustive list of all records that could be useful to every recipient. Removing a record from an index does not retract the underlying review or guarantee that other peers delete copies they already have.
+
 The index describes review records, not every external content payload referenced by those records. The review records and their bodies already contain the target identifiers and media references needed to locate that content. Separate content-preservation and provider-discovery mechanisms handle the payloads themselves.
 
 A publisher should update the index when the advertised set changes and may periodically republish it so peers can assess freshness. Debouncing rapid changes and refreshing at least daily are reasonable implementation defaults, not protocol requirements.
@@ -408,4 +444,4 @@ The index is most useful when peers cannot otherwise enumerate or discover the p
 
 **7.5 Matrix room conventions.** If Matrix is used as a gossip substrate, conventions for room structure, custom event types, and access control need further specification. A client may seed rooms from its peer relationships, but room membership should remain a transport choice rather than an implicit Neusnet trust relationship.
 
-**7.6 Pinning and preservation policy.** The protocol does not dictate which resources clients preserve or for how long. Implementation experience will be needed to establish useful defaults for storage limits, large media, remote pinning, cache expiration, and the relationship between a user's local pinning choices and the resources they advertise through a public review index.
+**7.6 Pinning and preservation policy.** The protocol does not dictate which resources clients preserve or for how long. Implementation experience will be needed to establish useful defaults for storage limits, large media, remote pinning, cache expiration, derivation-distance thresholds, and the relationship between a user's local pinning choices and the resources they advertise through a public review index.
