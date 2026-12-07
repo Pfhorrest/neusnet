@@ -73,7 +73,7 @@ Neusnet has no central taxonomy, official category owners, or universal moderati
 
 A category is an ordinary graph entity. Users can rate it in the root category to express its general relevance, and can tag other categories in it to express more specific relationships. The relationship between two categories is not determined by their names or a fixed hierarchy; it is expressed through reviews and the graph's inference rules.
 
-Rating `important` positively in the root category can make that category more prominent and give content associated with it more influence on global visibility. A positive tagging of `philosophy` in `important` category, by extension, can then cause content rated positively in `philosophy` to be surfaced more readily in the user's general feed.
+Rating `important` positively in the root category can make that category more prominent and give content associated with it more influence on global visibility. A positive tagging of `philosophy` in `important`, by extension, can then cause content rated positively in `philosophy` to be surfaced more readily in the user's general feed.
 
 The same principle applies to users. Rating Alice positively in a selected category expresses trust in her judgments in that area. Her ratings can then influence what the current user sees in that category. Alice herself rating Bob positively in the same category can then extend Bob's influence to the user who rated Alice.
 
