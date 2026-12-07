@@ -165,13 +165,13 @@ Categories are freeform. Neusnet does not impose a fixed vocabulary or a hierarc
 
 #### Posts: Discussion
 
-A review in a unique **hash category** is a **post**. Its `body` contains the post's content. The hash category gives the post a unique identity, allowing multiple posts by the same reviewer about the same target to coexist.
+A review in a unique **hash category** is a **post**. Its `body` contains the post's content. The hash category gives the post a unique identity, allowing multiple posts by the same reviewer about the same target to coexist, and separating freeform commentary from numerical evaluation in any particular ordinary category.
 
 A post can target:
 
 - The root target, creating an original opening post.
 - Another Neusnet post, creating a reply.
-- An external URI or other supported content identifier, forwarding that content into a Neusnet discussion.
+- An external URI or other supported content identifier, forwarding that content into Neusnet.
 
 The post itself can subsequently be rated and tagged through separate reviews targeting its identifier.
 
