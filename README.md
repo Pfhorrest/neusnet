@@ -67,47 +67,41 @@ But its approach need not begin by asking people to move their conversations to 
 
 ---
 
-## One Kind of Contribution: The Review
+## Personal Curation Networks
 
-The fundamental Neusnet operation is a **review**: one user makes a signed contribution concerning one target.
+Neusnet has no central taxonomy, official category owners, or universal moderation team. Its categories and user relationships instead let people construct their own overlapping communities and curation networks.
 
-A review's three roles are:
+A category is an ordinary graph entity. Users can rate it in the root category to express its general relevance, and can tag other categories in it to express more specific relationships. The relationship between two categories is not determined by their names or a fixed hierarchy; it is expressed through reviews and the graph's inference rules.
 
-1. The **reviewer** — the user issuing the contribution.
-2. The **target** — the content, user, or category being reviewed.
-3. The **dimension** — the category in which the contribution is made.
+Rating `important` positively in the root category can make that category more prominent and give content associated with it more influence on global visibility. A positive tagging of `philosophy` in `important` category, by extension, can then cause content rated positively in `philosophy` to be surfaced more readily in the user's general feed.
 
-The dimension determines whether the review functions as a rating, tag, or post.
+The same principle applies to users. Rating Alice positively in a selected category expresses trust in her judgments in that area. Her ratings can then influence what the current user sees in that category. Alice herself rating Bob positively in the same category can then extend Bob's influence to the user who rated Alice.
 
-### Ratings: Evaluation
+This is a form of **choosing your own moderation team**. Instead of accepting one administrator's or platform's decisions about what everyone should see, users choose whose judgments they want to rely on, in which subjects, and to what degree. Their chosen curators influence their own feeds through the ordinary trust graph.
 
-A review in the root category — the empty string `""` — is a **rating**. Its numerical value expresses the reviewer's general evaluation of the target.
+These people are not moderators in the sense of having authority to delete content or control other users' access. Their influence is voluntary and personal: each reader chooses which relationships to trust, and can change those choices at any time. Different people can build different curation networks around the same categories without needing to split a centralized community or win control of its administration.
 
-Ratings help answer questions such as: Is this worth attention? Is this person trustworthy? Is this contribution good overall? Ratings in the root category provide the general signal used for global visibility.
+---
 
-### Tags: Organization
+## A Gradual Adoption Path
 
-A review in an ordinary category is a **tag**. Its numerical value expresses how positively or negatively the reviewer associates the target with that category.
+Neusnet was originally conceived as an alternative decentralized discussion platform with a different approach to curation and moderation. It can still become that. But the unified review model suggests a more gradual and broadly useful way to introduce it.
 
-A tag can classify an article as informative, associate a post with philosophy, or indicate that a video is funny. The same mechanism also permits more nuanced or negative associations: a reviewer might regard something as only slightly informative, or actively associate it with a category in a negative way.
+A user does not have to migrate their online life to Neusnet to begin using it. They can start by reviewing things they already encounter:
 
-Categories are freeform. Neusnet does not impose a fixed vocabulary or a hierarchy. Users can create and use categories of their own, and can review categories themselves to express relationships and preferences.
+- A browser extension can let them rate, tag, or comment on any webpage.
+- An integrated social-platform client can apply a personal trust graph to native content and show Neusnet ratings, tags, and posts alongside it.
+- A newsreader or feed reader can apply the same curation to Usenet articles or RSS/Atom entries.
+- Reviews can be shared with other Neusnet users, whose trust graphs can incorporate them.
+- Those same users can create posts and replies, building discussions around material that remains hosted elsewhere.
 
-### Posts: Discussion
+This makes Neusnet useful even when the content itself is distributed across platforms that have no connection to Neusnet.
 
-A review in a unique **hash category** is a **post**. Its `body` contains the post's content. The hash category gives the post a unique identity, allowing multiple posts by the same reviewer about the same target to coexist.
+Over time, users may want to publish original contributions directly to the network. They can do so without needing a separate publishing protocol: a post targeting the root target is already an original post, and replies to it are ordinary posts targeting its review identifier.
 
-A post can target:
+The result is a potential path from a decentralized rating, tagging, and commenting layer to a standalone discussion platform — without requiring that transition for adoption to begin.
 
-- The root target, creating an original opening post.
-- Another Neusnet post, creating a reply.
-- An external URI or other supported content identifier, forwarding that content into a Neusnet discussion.
-
-The post itself can subsequently be rated and tagged through separate reviews targeting its identifier.
-
-A rating or tag may also include a `body` with an explanation or other text. That text belongs to the rating or tag and can be viewed with it, but does not automatically make it a post or a separate item in the content feed.
-
-This is how Neusnet brings evaluation, organization, and discussion together without requiring three unrelated protocol mechanisms.
+It also creates a natural incentive for existing platforms and clients to integrate. They can gain portable ratings, organization, personal curation, and cross-platform discussion without having to replace their own hosting or social features.
 
 ---
 
@@ -143,6 +137,62 @@ The threshold is a default for what is surfaced, not a restriction on what can b
 
 The trust graph does not automatically infer an author's identity from an external webpage or post. Users can explicitly review other users, and clients may integrate with platforms that provide verifiable identity information, but a rating of external content does not by itself assert anything about its author.
 
+### One Kind of Contribution: The Review
+
+The fundamental Neusnet operation is a **review**: one user makes a signed contribution concerning one target.
+
+A review's three roles are:
+
+1. The **reviewer** — the user issuing the contribution.
+2. The **target** — the content, user, or category being reviewed.
+3. The **dimension** — the category in which the contribution is made.
+
+The dimension determines whether the review functions as a rating, tag, or post.
+
+#### Ratings: Evaluation
+
+A review in the root category — the empty string `""` — is a **rating**. Its numerical value expresses the reviewer's general evaluation of the target.
+
+Ratings help answer questions such as: Is this worth attention? Is this person trustworthy? Is this contribution good overall? Ratings in the root category provide the general signal used for global visibility.
+
+#### Tags: Organization
+
+A review in an ordinary category is a **tag**. Its numerical value expresses how positively or negatively the reviewer associates the target with that category.
+
+A tag can classify an article as informative, associate a post with philosophy, or indicate that a video is funny. The same mechanism also permits more nuanced or negative associations: a reviewer might regard something as only slightly informative, or actively associate it with a category in a negative way.
+
+Categories are freeform. Neusnet does not impose a fixed vocabulary or a hierarchy. Users can create and use categories of their own, and can review categories themselves to express relationships and preferences.
+
+#### Posts: Discussion
+
+A review in a unique **hash category** is a **post**. Its `body` contains the post's content. The hash category gives the post a unique identity, allowing multiple posts by the same reviewer about the same target to coexist.
+
+A post can target:
+
+- The root target, creating an original opening post.
+- Another Neusnet post, creating a reply.
+- An external URI or other supported content identifier, forwarding that content into a Neusnet discussion.
+
+The post itself can subsequently be rated and tagged through separate reviews targeting its identifier.
+
+A rating or tag may also include a `body` with an explanation or other text. That text belongs to the rating or tag and can be viewed with it, but does not automatically make it a post or a separate item in the content feed.
+
+This is how Neusnet brings evaluation, organization, and discussion together without requiring three unrelated protocol mechanisms.
+
+### What Can Be Reviewed
+
+The object of a review is intentionally general.
+
+- **External content** — webpages, articles, images, videos, platform-native posts, and other resources identified by URIs, content hashes, platform IDs, or other supported identifiers.
+- **Neusnet posts** — original posts, replies, and forwards. Posts can be rated, tagged, and discussed just like other content.
+- **The root target** — a special target representing no preexisting content, used for original opening posts.
+- **Users** — explicit positive or negative evaluations of a user by identifier, independent of any particular contribution.
+- **Categories** — reviews of categories themselves, allowing users to express preferences and relationships between categories.
+
+A review of a mutable external URI may optionally include a cryptographic hash identifying the exact bytes the reviewer encountered. This helps distinguish different snapshots served at the same address without making them separate logical targets.
+
+No Neusnet metadata object, special introduction, or participation by the original publisher is required before external content can be rated or tagged. A browser extension, for example, could let users rate or tag the page they're viewing and publish those reviews directly to the Neusnet network. A user who wants the page to appear as a post in a Neusnet feed can also forward it.
+
 ### Suggested Categories
 
 Inspired by [Slashdot](https://slashdot.org)'s moderation categories, Neusnet supports many independent dimensions of organization and evaluation. It does not impose a fixed set of categories, but clients may offer conventional defaults.
@@ -162,53 +212,7 @@ Users can also invent categories for their own interests or communities, such as
 
 These are ordinary categories, and users can rate categories themselves to express preferences and relationships between them.
 
-### What Can Be Reviewed
-
-The object of a review is intentionally general.
-
-- **External content** — webpages, articles, images, videos, platform-native posts, and other resources identified by URIs, content hashes, platform IDs, or other supported identifiers.
-- **Neusnet posts** — original posts, replies, and forwards. Posts can be rated, tagged, and discussed just like other content.
-- **The root target** — a special target representing no preexisting content, used for original opening posts.
-- **Users** — explicit positive or negative evaluations of a user by identifier, independent of any particular contribution.
-- **Categories** — reviews of categories themselves, allowing users to express preferences and relationships between categories.
-
-A review of a mutable external URI may optionally include a cryptographic hash identifying the exact bytes the reviewer encountered. This helps distinguish different snapshots served at the same address without making them separate logical targets.
-
-No Neusnet metadata object, special introduction, or participation by the original publisher is required before external content can be rated or tagged. A browser extension, for example, could let users rate or tag the page they're viewing and publish those reviews directly to the Neusnet network. A user who wants the page to appear as a post in a Neusnet feed can also forward it.
-
----
-
-## Categories and Users as Personal Curation Networks
-
-Neusnet has no central taxonomy, official category owners, or universal moderation team. Its categories and user relationships instead let people construct their own overlapping communities and curation networks.
-
-A category is an ordinary graph entity. Users can rate it in the root category to express its general relevance, and can tag other categories in it to express more specific relationships. The relationship between two categories is not determined by their names or a fixed hierarchy; it is expressed through reviews and the graph's inference rules.
-
-Rating `important` positively in the root category can make that category more prominent and give content associated with it more influence on global visibility. A positive tagging of `philosophy` in `important` category, by extension, can then cause content rated positively in `philosophy` to be surfaced more readily in the user's general feed.
-
-The same principle applies to users. Rating Alice positively in a selected category expresses trust in her judgments in that area. Her ratings can then influence what the current user sees in that category. Alice herself rating Bob positively in the same category can then extend Bob's influence to the user who rated Alice.
-
-This is a form of **choosing your own moderation team**. Instead of accepting one administrator's or platform's decisions about what everyone should see, users choose whose judgments they want to rely on, in which subjects, and to what degree. Their chosen curators influence their own feeds through the ordinary trust graph.
-
-These people are not moderators in the sense of having authority to delete content or control other users' access. Their influence is voluntary and personal: each reader chooses which relationships to trust, and can change those choices at any time. Different people can build different curation networks around the same categories without needing to split a centralized community or win control of its administration.
-
-### A Three-Column Browser
-
-A natural client interface for this model is a three-column view:
-
-- **Categories:** A navigable list of categories, initially sorted by the user's aggregate ratings of categories in the root dimension. Expanding a category shows other categories the user rates in that category, again ranked by their aggregate ratings there. For example, a highly rated `important` category might contain `philosophy` near the top, which in turn might contain `epistemology`.
-- **Users:** A list of users sorted by their aggregate ratings in the currently selected category. Expanding a user shows the users that person rates in that same category. For example, the current user's most trusted person in `cats` might be Alice, and Alice's most highly rated person in `cats` might be Bob.
-- **Content:** A feed of Neusnet posts and other content, filtered by the root-dimension threshold and the selected category and user paths. A post or content item should meet the selected threshold along all active category and user paths, so the reader can combine topic preferences with a chosen chain of trusted curators.
-
-The category and user columns are navigators through graph relationships, not literal taxonomies or ownership structures. A category or user can appear under multiple paths, and graph relationships can contain cycles. Clients should therefore present selections as breadcrumb trails and avoid endlessly expanding an entity that already appears on the current path.
-
-The content feed should distinguish a post's overall rating from its tags. Each post can display one aggregate rating in the root dimension, calculated from the current viewer's graph, alongside its associated ordinary-category tags. Opening a post's details should allow the user to inspect the individual rating and tag reviews contributing to those displays, including any explanatory `body` text they contain. The bodies of ratings and tags should not be automatically promoted into separate feed posts.
-
-This interface replaces the need for separate channel and buddy-list concepts. Categories provide topic navigation; ratings of users provide trusted-curator navigation; the content column shows the posts and other content that meet the reader's chosen criteria. A client may offer other arrangements, but the underlying operations remain ordinary ratings, tags, and posts.
-
----
-
-## Filters Are a Default, Not a Lock
+### Filters Are a Default, Not a Lock
 
 Visibility thresholds and affinity-based filtering are intended as defaults for a general feed, not as rules that prohibit access. A client can be designed so that:
 
@@ -217,28 +221,6 @@ Visibility thresholds and affinity-based filtering are intended as defaults for 
 - Filtering controls what is surfaced unsolicited, rather than deciding what the user is permitted to read.
 
 This distinction matters in practice: a highly rated review may rebut an item your feed normally hides, and a researcher may deliberately search a category they usually suppress. The design aims to model preferences, not permissions.
-
----
-
-## A Different Adoption Path
-
-Neusnet was originally conceived as an alternative decentralized discussion platform with a different approach to curation and moderation. It can still become that. But the unified review model suggests a more gradual and broadly useful way to introduce it.
-
-A user does not have to migrate their online life to Neusnet to begin using it. They can start by reviewing things they already encounter:
-
-- A browser extension can let them rate, tag, or comment on any webpage.
-- An integrated social-platform client can apply a personal trust graph to native content and show Neusnet ratings, tags, and posts alongside it.
-- A newsreader or feed reader can apply the same curation to Usenet articles or RSS/Atom entries.
-- Reviews can be shared with other Neusnet users, whose trust graphs can incorporate them.
-- Those same users can create posts and replies, building discussions around material that remains hosted elsewhere.
-
-This makes Neusnet useful even when the content itself is distributed across platforms that have no connection to Neusnet.
-
-Over time, users may want to publish original contributions directly to the network. They can do so without needing a separate publishing protocol: a post targeting the root target is already an original post, and replies to it are ordinary posts targeting its review identifier.
-
-The result is a potential path from a decentralized rating, tagging, and commenting layer to a standalone discussion platform — without requiring that transition for adoption to begin.
-
-It also creates a natural incentive for existing platforms and clients to integrate. They can gain portable ratings, organization, personal curation, and cross-platform discussion without having to replace their own hosting or social features.
 
 ---
 
