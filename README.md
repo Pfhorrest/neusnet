@@ -24,7 +24,7 @@ Every review has a reviewer, a target, and a dimension. The dimension determines
 
 A rating evaluates its target in a general sense. A tag associates its target with a particular category. A post carries a body of its own and can begin or continue a discussion. Ratings and tags may also include explanatory text, but that text remains part of the rating or tag; it does not turn the contribution into a post.
 
-Post bodies can be plain text or HTML. HTML allows a post to combine textual content with embedded media hosted separately, such as images, audio, or video. A post can therefore contain media as part of its own presentation, or instead target an existing external resource and comment on it.
+Post bodies can be plain text, or rich alternatives such as Markdown or HTML, which may allow a post to combine textual content with embedded media hosted separately, such as images, audio, or video. A post can therefore contain media as part of its own presentation, or instead target an existing external resource and comment on it.
 
 Posts use three natural composition actions, depending on what they target:
 
@@ -77,9 +77,13 @@ Rating `important` positively in the root category can make that category more p
 
 The same principle applies to users. Rating Alice positively in a selected category expresses trust in her judgments in that area. Her ratings can then influence what the current user sees in that category. Alice herself rating Bob positively in the same category can then extend Bob's influence to the user who rated Alice.
 
+(Relationships between users and between categories also emerge automatically through patterns of reviews that imply such relationships, such as two users agreeing or disagreeing in their tagging of the same content in the same dimensions, or one user tagging content in two categories with the same or opposite sign.)
+
 This is a form of **choosing your own moderation team**. Instead of accepting one administrator's or platform's decisions about what everyone should see, users choose whose judgments they want to rely on, in which subjects, and to what degree. Their chosen curators influence their own feeds through the ordinary trust graph.
 
 These people are not moderators in the sense of having authority to delete content or control other users' access. Their influence is voluntary and personal: each reader chooses which relationships to trust, and can change those choices at any time. Different people can build different curation networks around the same categories without needing to split a centralized community or win control of its administration.
+
+This allows Neusnet to wholeheartedly allow for freedom of speech, but with the important caveat that nobody is obligated to listen. No moderator or algorithm can fully stop anyone from saying anything, but the trust graph can sink toxic content below the visibility threshold of people who wouldn't want to see it.
 
 ---
 
