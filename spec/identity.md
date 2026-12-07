@@ -2,7 +2,7 @@
 
 *Working draft — design phase*
 
-This document specifies the Neusnet identity model: how users are identified, how their signatures are verified, and how identity persists, rotates, and optionally presents itself to other users. It is a companion to [README.md](../README.md) (overview and motivation), [ratings.md](ratings.md) (Rating Protocol), [metadata.md](metadata.md) (Content Metadata), [hosting.md](hosting.md) (Content Hosting and Distribution), and [client-recommendations.md](client-recommendations.md) (client implementation recommendations).
+This document specifies the Neusnet identity model: how users are identified, how their signatures are verified, and how identity persists, rotates, and optionally presents itself to other users. It is a companion to [README.md](../README.md) (overview and motivation), [reviews.md](reviews.md) (Review Protocol), [hosting.md](hosting.md) (Content Hosting and Distribution), and [client-recommendations.md](../client-recommendations.md) (client implementation recommendations).
 
 ---
 
@@ -10,90 +10,142 @@ This document specifies the Neusnet identity model: how users are identified, ho
 
 Identity in Neusnet is built on three principles:
 
-**Minimum viable identity is a keypair.** A user who generates an [Ed25519](https://ed25519.cr.yp.to) keypair and never publishes anything else has a valid Neusnet identity. No registration, no username database, no central authority. The public key is the identifier; the private key is the credential.
+**Minimum viable identity is a verifiable credential.** A user who generates an [Ed25519](https://ed25519.cr.yp.to) keypair and never publishes anything else has a valid native Neusnet identity. No registration, username database, or central authority is required. The public key is the identifier; the private key is the credential.
 
-**Richer identity is optional and user-controlled.** Users may publish a hosted identity document containing a display name, avatar, profile text, and links to other accounts. This is a convenience layer on top of the keypair, not a requirement.
+**Richer identity is optional and user-controlled.** Users may publish a hosted identity document containing a display name, avatar, profile text, and links to other accounts. This is a convenience layer on top of the identity credential, not a requirement.
 
-**Multiple identities are supported.** A user may maintain any number of independent keypairs — one for professional discourse, one for personal use, one for a specific community. Whether and how to link these identities is entirely at the user's discretion. The protocol provides a voluntary linking mechanism but does not require or encourage it.
+**Multiple identities are supported.** A user may maintain any number of independent identities — one for professional discourse, one for personal use, one for a specific community. Whether and how to link these identities is entirely at the user's discretion. The protocol provides a voluntary linking mechanism but does not require or encourage it.
+
+An identity is distinct from the content and reviews associated with it. A review is signed by its reviewer, and the review's target may be content, a user, or a category. Knowing who controls an external content account can help clients attribute content to its operator, but it does not turn a review of that content into a review of the operator.
+
+Identity continuity, voluntary identity linking, and proxy-operator relationships are also distinct concepts:
+
+- **Key rotation** establishes continuity between successive credentials for one identity.
+- **Voluntary linking** lets users declare that multiple otherwise independent identities belong to them.
+- **Proxy operation** identifies an automated identity acting on behalf of another identity without merging the two.
+
+These relationships have different implications for signature verification, presentation, and trust-graph computation.
 
 ---
 
 ## 2. User Identifiers
 
-A Neusnet user identifier is the **Base58-encoded Ed25519 public key** of the user's keypair, prefixed with `nid1` to namespace it from other Base58-encoded identifiers. The Base58 encoding uses Bitcoin's alphabet (`123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz`):
+A native Neusnet user identifier is the **Base58-encoded Ed25519 public key** of the user's keypair, prefixed with `nid1` to namespace it from other Base58-encoded identifiers. The Base58 encoding uses Bitcoin's alphabet (`123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz`):
 
-```
+```text
 nid1<Base58-encoded 32-byte Ed25519 public key>
 ```
 
-Example: `nid1F3sAqQpLzFtKmVbRwXcNyHjDgEoIuPe...`
+Example:
 
-This identifier:
-- Appears in the `rater` field of rating records
-- Appears in the `author` field of metadata files
-- Is the stable handle by which other users recognize and rate a person
-- Is derived entirely from the public key — no registration or allocation required
+```text
+nid1F3sAqQpLzFtKmVbRwXcNyHjDgEoIuPe...
+```
 
-Display names are not unique and must never be used as the primary identifier in any client UI. Clients should always display the user identifier alongside or below the display name in any context where impersonation risk is meaningful.
+The identifier:
+
+- Appears in the `reviewer` field of review records.
+- Appears in the `id` field of the user's identity document.
+- May appear in the `target` field of a review whose `target_type` is `"user"`.
+- Is the stable handle by which other users recognize and review the person or entity.
+- Is derived entirely from the public key — no registration or allocation is required.
+
+The identifier is self-authenticating: for native identities, a client can obtain the public key directly from the identifier and use it to verify signatures without first retrieving an identity document.
+
+Display names are not unique and must never be used as primary identifiers in client interfaces. Clients should display the user identifier alongside or below the display name wherever impersonation risk is meaningful.
+
+A user identifier identifies the credential, not necessarily a legal person. Neusnet supports pseudonymous identities, multiple identities controlled by one person, and automated identities. Clients should not infer more about a user's real-world identity than the available attestations establish.
 
 ### 2.1 Alternative Identity Substrates
 
-Users who prefer not to manage raw keypairs may use identifiers from other systems as their Neusnet user identifier, at the cost of some degree of centralization:
+Neusnet can support identities rooted in other cryptographic identity systems, provided that the integration defines how Neusnet records and identity documents are signed and how their signatures are verified.
+
+Examples include:
 
 | Substrate | Identifier form | Notes |
-|-----------|----------------|-------|
-| [AT Protocol](https://atproto.com) | `at://did:plc:...` or `at://did:web:...` | Decentralized; recommended alternative |
-| [Nostr](https://nostr.com) | `npub1...` (secp256k1) | Large existing ecosystem; different curve from native Neusnet |
-| [W3C DID](https://www.w3.org/TR/did-core/) | `did:key:...`, `did:web:...`, etc. | Most interoperable standard |
-| OAuth/SSO | `oauth:<provider>:<user-id>` | Centralized; acceptable for early adoption, not recommended long-term |
+|---|---|---|
+| [AT Protocol](https://atproto.com) | `did:plc:...`, `did:web:...` | Uses DIDs as stable account identifiers; public signing keys are discoverable through DID resolution |
+| [Nostr](https://nostr.com) | `npub1...` | Bech32-encoded secp256k1 public key; uses Schnorr signatures |
+| [W3C DID](https://www.w3.org/TR/did-core/) | `did:key:...`, `did:web:...`, and others | Signature keys and resolution behavior depend on the DID method |
 
-When an alternative substrate identifier is used, the signature scheme associated with that substrate applies (see Section 4). Rating records and metadata files from such users are valid Neusnet objects; they simply use a different identifier format and signing method.
+An AT Protocol DID, rather than an `at://` URI, is the user's canonical identity identifier. An `at://` URI addresses a repository or a record within one; it is appropriate as a content target, not as a substitute for the user's DID. See the [AT URI specification](https://atproto.com/specs/at-uri-scheme) and [AT Protocol identity documentation](https://atproto.com/guides/identity).
 
-Clients should display a visual indicator of which identity substrate a user is using, so other users can understand the trust and decentralization properties of that identity.
+Likewise, a Nostr `npub` is a human-readable encoding of a public key, not a separate credential or signature scheme. The underlying public key and the Nostr signing conventions determine how signatures are verified. See [NIP-19](https://github.com/nostr-protocol/nips/blob/master/19.md).
+
+These examples are possible identity anchors, not automatic guarantees of complete Neusnet interoperability. An integration must specify:
+
+- How to resolve the identifier to the relevant public verification key.
+- How a Neusnet record's exact signed contents are bound to a signature under that system.
+- How signature encodings are represented in Neusnet records.
+- How historical signatures are verified after the external system rotates or replaces keys.
+- How the identity's continuity and current credential are determined.
+
+A substrate's ordinary login or authentication mechanism is not necessarily sufficient. For example, an OAuth account identifier by itself does not provide a key with which to verify arbitrary Neusnet review signatures. A user may use such a service to authenticate to a client or link an external account to a Neusnet identity, but it is not a complete Neusnet signing identity without an additional verifiable credential mechanism.
+
+Clients should display a clear indication of the identity substrate where relevant, so other users can understand the credential and its verification assumptions.
 
 ### 2.2 External Platform Identity Binding
 
-Users who have accounts on platforms that provide no native cryptographic identity and no open API — traditional forums, Reddit, Twitter/X, phpBB installations, and similar — can still anchor those accounts to their Neusnet identity through a mutual attestation convention requiring no platform cooperation.
+Users who have accounts on platforms that provide no native cryptographic identity or convenient interoperable signature mechanism — traditional forums, Reddit, Twitter/X, phpBB installations, and similar — can still link those accounts to a Neusnet identity through a mutual attestation convention requiring no platform-specific protocol support.
 
-The binding works in two directions simultaneously, and is only considered verified when both are present:
+The binding works in two directions simultaneously, and is considered verified only when both are present.
 
-**Direction 1 — Platform → Neusnet (the key token):**
-The user publishes their Neusnet public key as a parseable token in their platform profile bio, or in the body of a designated post (e.g. a pinned post, a profile post, or an introductory thread post). The canonical token format is:
+**Direction 1 — Platform → Neusnet (the key token)**
 
+The user publishes their Neusnet user identifier as a parseable token in their platform profile bio, or in the body of a designated post (such as a pinned post, profile post, or introductory thread post).
+
+The token format is:
+
+```text
+[neusnet:<user-identifier>]
 ```
-[neusnet:nid1<Base58-encoded public key>]
+
+For a native Neusnet identity, for example:
+
+```text
+[neusnet:nid1F3sAqQpLzFtKmVbRwXcNyHjDgEoIuPe...]
 ```
 
-For example: `[Neusnet:nid1F3sAqQpLzFtKmVbRwXcNyHjDgEoIuPe...]`
+This token asserts: "whoever controls this platform account also controls this Neusnet identity." Any client that can retrieve the profile or designated post can extract the claimed identifier.
 
-This token asserts: "whoever controls this platform account also controls this Neusnet keypair." Any client that can read the platform profile can extract and verify the key.
+**Direction 2 — Neusnet → platform (the links claim)**
 
-**Direction 2 — Neusnet → platform (the links claim):**
-The user includes the URL of their platform profile in the `links` array of their Neusnet identity document, signed with their Neusnet private key.
+The user includes the URL of their platform profile in the `links` array of their Neusnet identity document, signed with their Neusnet identity credential.
 
-For example, in the identity document:
+For example:
+
 ```json
 "links": [
   { "url": "https://reddit.com/user/exampleuser", "label": "Reddit" }
 ]
 ```
 
-This asserts the reverse: "the Neusnet identity `nid1...` is also the operator of this platform account."
+This asserts that the Neusnet identity also claims control of the linked platform account.
 
-**Verification procedure:**
+**Verification procedure**
+
 A client verifying a claimed binding between a platform account and a Neusnet identity should:
-1. Retrieve the platform profile and extract the `[neusnet:nid1...]` token from the bio or designated post.
-2. Resolve the Neusnet identity document for the extracted key.
-3. Confirm that the identity document's `links` array contains the platform profile URL.
-4. If both checks pass, the binding is verified: the platform account and the Neusnet identity are mutually attested as belonging to the same person.
 
-A unilateral claim in either direction alone — a key token in a bio with no corresponding `links` entry, or a `links` entry pointing to a profile with no key token — should be displayed as unverified.
+1. Retrieve the platform profile or designated post and extract the `[neusnet:<user-identifier>]` token.
+2. Resolve and validate the indicated Neusnet identity.
+3. Retrieve the identity document and confirm that its `links` array contains the platform profile URL.
+4. Confirm that the URLs refer to the same platform account, using the platform's own canonical URL or account-resolution conventions where necessary.
 
-**Implications for ratings and affinity:**
-When a binding is verified, ratings given to content published under the platform account contribute to affinity with the verified Neusnet identity, not merely to an anonymous platform URL. A third party who introduces a platform post as a bridged Neusnet metadata file (metadata.md §6.3) and correctly sets the `author` field to the verified Neusnet identity enables those ratings to flow into the trust graph against the author's full identity. Without verified binding, ratings accumulate against the platform URL as an opaque identifier with no connection to the trust graph.
+If both claims agree, the binding is verified. A unilateral claim in either direction alone — a key token in a bio with no corresponding `links` entry, or a `links` entry pointing to a profile with no matching key token — should be displayed as unverified.
 
-**Historical note:**
-This convention follows a well-established pattern: PGP users distributed their key fingerprints in email signatures and forum profiles for decades before email clients natively supported cryptographic identity. The Neusnet key token is the same idea applied to the modern fragmented platform landscape. It requires no cooperation from the platform, no API access, and no changes to how the platform works — only the ability to edit a bio or post a message.
+This is a mutual self-attestation, not a cryptographic endorsement by the platform itself. It establishes that the party able to control the platform profile has also demonstrated control of the Neusnet identity, and that the Neusnet identity has signed a claim linking back to the profile. It does not prove a legal identity or guarantee that the binding will remain valid if either account is compromised or the profile information changes.
+
+Clients may display when and how a binding was last checked. If the platform profile becomes unavailable, a previously verified binding may become unverifiable rather than necessarily being disproven.
+
+**Implications for attribution and reviews**
+
+A verified binding lets a client associate content published under the platform account with the corresponding Neusnet identity for attribution and navigation.
+
+It does **not** mean that reviews of the platform's content become reviews of the user who published it. A review targeting a webpage or platform post remains a review of that content. It does not create a user-affinity relationship with the author.
+
+To review the account operator as a person or entity, a reviewer must issue a separate review with `target_type: "user"` and the verified Neusnet identity as its target.
+
+Without a verified binding, clients may still display the platform's own author attribution, but should not connect that attribution to a Neusnet user identity merely because the names or profile information appear similar.
 
 ---
 
@@ -101,28 +153,40 @@ This convention follows a well-established pattern: PGP users distributed their 
 
 ### 3.1 Key Generation
 
-A Neusnet keypair is a standard Ed25519 keypair:
-- **Private key**: 32 bytes of cryptographically secure random data
-- **Public key**: the corresponding 32-byte Ed25519 public key, derived deterministically from the private key
+A native Neusnet keypair is a standard Ed25519 keypair:
+
+- **Private key:** a 32-byte cryptographically secure seed.
+- **Public key:** the corresponding 32-byte Ed25519 public key, derived deterministically from the private key.
 
 Key generation must use a cryptographically secure random number generator. Client software must not generate keys from weak entropy sources.
+
+The public key is encoded as the native Neusnet identifier specified in Section 2. The private seed must never be included in the identifier or in any published identity document.
 
 ### 3.2 Private Key Storage
 
 The private key must be stored securely. Client software should:
-- Encrypt the private key at rest using a user-supplied passphrase (recommended: [Argon2id](https://datatracker.ietf.org/doc/html/rfc9106) key derivation, [AES-256-GCM](https://csrc.nist.gov/publications/detail/sp/800-38d/final) encryption)
-- Never transmit the private key over any network connection
-- Warn users clearly that loss of the private key without registered recovery keys means permanent loss of that identity
+
+- Encrypt the private key at rest using a user-supplied passphrase or an appropriate operating-system credential store.
+- Where passphrase encryption is used, prefer a memory-hard key derivation function such as [Argon2id](https://datatracker.ietf.org/doc/html/rfc9106) and authenticated encryption such as [AES-256-GCM](https://csrc.nist.gov/pubs/sp/800/38/d/final).
+- Use fresh, correctly generated nonces for authenticated encryption.
+- Never transmit the private key over any network connection.
+- Warn users clearly that loss of the private key without registered recovery keys means permanent loss of that identity.
+
+Clients should encourage users to maintain secure backups of their private keys and explain the consequences of losing both the primary credential and any usable recovery credentials.
 
 ### 3.3 Recovery Keys
 
-At identity creation, users are strongly encouraged to generate and register one or more **recovery keypairs** — Ed25519 keypairs stored separately from the primary key (e.g. on paper, a hardware token, or with trusted contacts).
+At identity creation, users are strongly encouraged to generate and register one or more **recovery keypairs** — independent Ed25519 keypairs stored separately from the primary key, such as on paper, a hardware token, or with trusted contacts.
 
-Recovery keys are registered by including them in the user's initial identity document (Section 5). Once registered, a sufficient quorum of recovery keys (per the `recovery_threshold` field) can sign a rotation declaration (Section 6.2) to migrate the identity to a new primary key if the original is lost or compromised.
+Recovery keys are registered by including their public identifiers in the user's identity document (Section 5). A sufficient quorum of recovery keys, determined by the `recovery_threshold` field, can authorize a rotation declaration (Section 6.2) to migrate the identity to a new primary credential if the original is lost or compromised.
 
-Loss of the primary key with no registered recovery keys, or without a sufficient quorum of recovery keys available, is permanent loss of that identity. The protocol provides no further recovery mechanism — decentralized identity has no password reset.
+For this version of the recovery mechanism, recovery keys are native `nid1`-identified Ed25519 keys, regardless of the identity substrate used by the primary identity.
 
-Users should treat recovery key distribution as a security-critical decision. A recovery key held by a third party is only as trustworthy as that party — if a sufficient quorum of recovery keys is compromised simultaneously with the primary key, an attacker could issue a fraudulent rotation declaration and seize control of the identity. Higher thresholds and broader key distribution increase resilience against key loss but also increase the attack surface for coordinated compromise. There is no universally correct answer; users should choose a configuration that reflects their own threat model.
+Loss of the primary credential with no registered recovery keys, or without a sufficient quorum of recovery keys available, is permanent loss of that identity unless the external identity substrate provides its own recovery or rotation mechanism.
+
+Users should treat recovery-key distribution as a security-critical decision. A recovery key held by a third party is only as trustworthy as that party. If a sufficient quorum of recovery keys is compromised simultaneously with the primary credential, an attacker could issue a fraudulent recovery rotation and seize control of the identity.
+
+Higher thresholds and broader key distribution increase resilience against individual key loss but also increase the attack surface for coordinated compromise. There is no universally correct answer; users should choose a configuration that reflects their own threat model.
 
 ---
 
@@ -130,50 +194,69 @@ Users should treat recovery key distribution as a security-critical decision. A 
 
 ### 4.1 Signature Algorithm
 
-The native Neusnet signature algorithm is **Ed25519** as specified in [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032).
+The native Neusnet signature algorithm is **Ed25519**, as specified in [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032).
 
-For users on alternative substrates, the signature algorithm associated with that substrate applies:
-- AT Protocol DIDs: typically Ed25519 or secp256k1 depending on DID method
-- Nostr: secp256k1 (Schnorr signatures per [NIP-01](https://github.com/nostr-protocol/nostr/blob/master/01.md))
-- W3C DID: as specified by the DID method
+For users on alternative identity substrates, the integration must specify the signature algorithm and verification procedure associated with that identity. The identity identifier alone does not establish that a signature over a Neusnet object is valid.
+
+The signature scheme must authenticate the exact Neusnet object contents. A platform's ordinary account-login proof, session cookie, or authentication token is not a substitute for a signature on a review record or identity document.
 
 ### 4.2 Canonicalization
 
-Before signing, the object to be signed (a rating record, metadata file, identity document, or rotation declaration) is serialized to its canonical form using **JCS — JSON Canonicalization Scheme ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785))**:
-- Object keys sorted lexicographically at all levels
-- No insignificant whitespace
-- Numbers in their canonical JSON representation
-- Unicode string data preserved exactly as given — JCS explicitly performs **no** Unicode normalization. RFC 8785 is specific on this point: string content "MUST NOT be altered," and the standard notes that Unicode Normalization is deliberately out of scope for JCS-compliant processing.
+Before signing, the object to be signed — a review record, identity document, identity-link record, or rotation declaration — is serialized to its canonical form using **JCS — JSON Canonicalization Scheme ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785))**:
 
-This last point has a practical consequence worth being explicit about: two strings that a human would consider identical but that differ in their underlying Unicode representation — for instance "é" as a single precomposed code point versus "e" followed by a combining acute accent — are, as far as JCS and signing are concerned, simply different strings, and will produce different canonical forms and therefore different signatures. The protocol places no normalization requirement on free-text fields generally; client implementations that want to avoid this kind of silent divergence (for example, so that a display name entered two different ways by the same input method doesn't produce two different canonical forms) should normalize user-entered text to a consistent form — NFC is the conventional choice — at input time, before the object is constructed and signed, rather than relying on canonicalization to do it for them. This is distinct from, and should not be confused with, the NFKC tag normalization specified in ratings.md §6.1, which is a deliberate protocol-level rule for a specific field, not a general property of JCS.
+- Object keys are sorted lexicographically at all levels.
+- Insignificant whitespace is omitted.
+- Numbers use their canonical JSON representation.
+- Unicode string data is preserved exactly as given. JCS performs no Unicode normalization.
 
-All signature fields are excluded from the object before canonicalization and signing. All other fields are included.
+This last point has a practical consequence: two strings that a human would consider identical but that differ in their underlying Unicode representation — for instance, `é` as a single precomposed code point versus `e` followed by a combining acute accent — produce different canonical forms and therefore different signatures.
+
+The protocol places no general normalization requirement on free-text identity fields. Client implementations that want to avoid silent divergence, such as two apparently identical display names producing different stored strings, should normalize user-entered text to a consistent form — NFC is the conventional choice — at input time, before the object is constructed and signed.
+
+This is distinct from the NFKC normalization specified for ordinary category identifiers in `reviews.md` §6. Category normalization is a deliberate protocol-level rule for that particular field, not a general property of JCS.
+
+For ordinary signed objects, all signature fields are excluded from the object before canonicalization and signing. All other fields are included.
+
+Rotation declarations are a special case because they may contain several signatures. Their signature fields are all excluded when constructing the common payload described in Section 6.1.
 
 ### 4.3 Signature Encoding
 
-The 64-byte Ed25519 signature is encoded as a **Base64url** string ([RFC 4648](https://www.rfc-editor.org/rfc/rfc4648) §5, no padding) and stored in the relevant signature field. Signatures from alternative substrates use the encoding conventions of that substrate.
+The 64-byte Ed25519 signature is encoded as a **Base64url** string ([RFC 4648](https://www.rfc-editor.org/rfc/rfc4648) §5, without padding) and stored in the relevant `signature` field.
+
+Signatures from alternative substrates use the encoding conventions specified by their identity integration.
 
 ### 4.4 Verification
 
-To verify a signature on a rating record or metadata file:
+To verify a signature on a review record or identity document:
+
 1. Extract and set aside all signature fields.
 2. Serialize the remaining fields to JCS canonical form.
-3. Resolve the signer's public key from the `rater` or `author` field (or the signer's key for third-party attestations).
-4. Verify the signature over the canonical serialization using the applicable algorithm for the identity substrate.
+3. Resolve the signer's public verification key from the `reviewer` or `id` field, respectively. For a native `nid1` identifier, decode the public key directly from the identifier. For an alternative identity, use the resolution mechanism specified by that identity substrate.
+4. Verify the signature over the canonical serialization using the applicable algorithm.
 
-A record whose signature does not verify must be treated as invalid and discarded. Clients must not display, propagate, or compute with invalid records.
+A record whose signature does not verify must be treated as invalid and discarded. Clients must not display it as an authenticated contribution, propagate it as valid evidence, or compute with it in the review graph.
+
+An identity document is not required to verify a native review record because the native public key is already present in the reviewer identifier.
+
+For alternative identity substrates, clients must follow the substrate-specific procedure for resolving the signing key. If the method allows keys to rotate, implementations must account for the possibility that the currently published key is not the key that was authorized when an older record was signed. The method's integration profile must specify how historical signatures are checked.
 
 ---
 
 ## 5. Identity Documents
 
-An identity document is an optional hosted file that provides human-readable and machine-readable information about a user. It is not required for participation in the Neusnet network but is recommended for any user who wants to be recognizable to others.
+An identity document is an optional hosted file that provides human-readable and machine-readable information about a user. It is not required for participation in the Neusnet network, but is recommended for users who want to be recognizable to others.
+
+Identity documents do not establish a user's review history or define their trust-graph relationships. They provide information about the identity and may advertise links, recovery credentials, and other optional identity features.
 
 ### 5.1 Hosting
 
-Identity documents are hosted using the same mechanisms as post metadata (see hosting.md), with the user's IPNS name (or equivalent stable identifier on other substrates) serving as the stable address. The identity document at that address may be updated over time; each version is a distinct content-addressed object.
+For native Neusnet identities, identity documents are hosted in the user's IPNS directory, with `identity.json` as the well-known path. The directory also contains the user's optional public review index and key rotation declarations.
 
-Clients that access an identity document should also lazily check for any rotation declarations associated with that identity (see Section 6.3). Identity documents and rotation declarations from users with positive affinity should be included in a client's pinned and gossiped content set alongside post metadata, so that identity information propagates as a natural side effect of normal participation.
+The identity document at that address may be updated over time; each version is a distinct content-addressed object.
+
+Clients that access an identity document should also lazily check for any rotation declarations associated with that identity (see Section 6.3). Identity documents and rotation declarations should be cached and retained according to local resource policies. They are small and may be important for identifying reviewers, resolving user-target references, verifying identity continuity, and interpreting linked identities. A client should not treat a user's negative rating or affinity as a reason to consider their identity information intrinsically invalid or useless.
+
+For alternative identity substrates, identity-document discovery follows the relevant substrate or integration convention. The protocol does not require every alternative identity system to host a Neusnet identity document at an IPNS path.
 
 ### 5.2 Schema
 
@@ -186,7 +269,7 @@ An identity document is a signed JSON object:
   "id":                 "<user identifier>",
   "display_name":       "<string>",
   "bio":                "<string>",
-  "avatar":             <content reference>,
+  "avatar":             "<absolute URI>",
   "links":              [ <link>, ... ],
   "status":             "<string>",
   "recovery_keys":      ["<nid1... encoded public key>", "..."],
@@ -200,76 +283,111 @@ An identity document is a signed JSON object:
 }
 ```
 
+Optional fields should be omitted when unused rather than included with arbitrary null values.
+
 **`neusnet_version`** — integer. Must be `1`.
 
-**`type`** — string. Must be `"identity"`. Distinguishes identity documents from post metadata files and other Neusnet JSON objects.
+**`type`** — string. Must be `"identity"`. Distinguishes identity documents from review records, review indexes, rotation declarations, and other Neusnet JSON objects.
 
-**`id`** — string. The user identifier this document describes. Must match the key used to produce the `signature`.
+**`id`** — string. The user identifier this document describes. Must match the identity whose credential verifies the document's `signature`.
 
-**`display_name`** — string. Optional. A human-readable name the user wishes to be known by. Not unique; not verified. Multiple users may use the same display name.
+**`display_name`** — string. Optional. A human-readable name the user wishes to be known by. It is not unique or independently verified. Multiple users may use the same display name.
 
 **`bio`** — string. Optional. A short free-text description of the user.
 
-**`avatar`** — content reference object. Optional. A reference to an image file, using the same content reference format as metadata.md §4 (with `uri`, `mime_type`, `size`, and `hash` fields). Should be a square image; recommended formats are JPEG and PNG.
+**`avatar`** — string. Optional. An absolute URI identifying an image to use as the user's avatar. It may use any retrieval scheme supported by the client, such as HTTPS or IPFS. The avatar is hosted separately from the signed identity document; the field contains a URI, not an embedded image. Clients should treat the retrieved image as untrusted media and may impose size, format, and safety restrictions. Square images are recommended.
 
-**`links`** — array. Optional. A list of links to the user's presence elsewhere on the web. Each link is an object with `url` (string, required, and an absolute URL) and `label` (string, optional) fields.
+**`links`** — array. Optional. A list of links to the user's presence elsewhere on the web. Each link is an object with:
 
-**`status`** — string. Optional. A short free-text presence or status message, analogous to a chat platform's status field (e.g. "writing", "away until Friday", "open to discussions about modal logic"). Unlike `bio`, which describes the user in a stable way, `status` is intended to be updated frequently and reflects the user's current state or mood. Clients may display status alongside the user's display name in tag-feed buddy lists and other social views. There is no protocol-level mechanism for distinguishing online/offline presence — `status` is purely a user-published string, and its freshness is indicated by the identity document's `timestamp` field.
+- `url` — required absolute URI.
+- `label` — optional human-readable label, such as `"Website"`, `"Reddit"`, or `"Bluesky"`.
 
-**`recovery_keys`** — array of strings. Optional but strongly recommended. One or more `nid1`-encoded public keys of the user's registered recovery keypairs. Publishing these establishes a verifiable record before they are needed. Entries must be distinct (a key listed twice must not be able to count twice toward a threshold) and must differ from the identity's own key (a recovery key identical to the primary key is not a separate fallback). A single recovery key is the recommended default for most users.
+Links are user-provided claims. They are not automatically verified. The external-platform identity-binding convention in Section 2.2 provides one way to verify that a linked platform account is controlled by the Neusnet identity.
 
-**`recovery_threshold`** — integer. Optional. The minimum number of recovery key signatures required to authorize a recovery rotation (see Section 6.2). Defaults to `1` if absent. Users who want stronger recovery security may register multiple recovery keys and set a higher threshold — for example, `recovery_threshold: 2` with three registered keys requires any two to cooperate. Must be at least `1` — a threshold of `0` would authorize a recovery rotation on no signatures at all — and must not exceed the length of `recovery_keys`; giving a threshold when there are no recovery keys is invalid.
+**`status`** — string. Optional. A short free-text presence or status message, analogous to a chat platform's status field (for example, `"writing"`, `"away until Friday"`, or `"open to discussions about modal logic"`). Unlike `bio`, which describes the user in a relatively stable way, `status` is intended to be updated frequently and reflects the user's current state or availability.
+
+Clients may display status alongside the user's display name in profile views, user browsers, and other social interfaces. There is no protocol-level mechanism for distinguishing online from offline presence. `status` is purely a user-published string, and its freshness is indicated by the identity document's `timestamp`.
+
+**`recovery_keys`** — array of strings. Optional but strongly recommended. One or more `nid1`-encoded public keys of the user's registered recovery keypairs. Entries must be distinct — a key listed twice must not count twice toward a threshold — and must differ from the identity's own key where the primary identity is also a native `nid1` identity. A single recovery key is the recommended default for most users.
+
+**`recovery_threshold`** — integer. Optional. The minimum number of recovery-key signatures required to authorize a recovery rotation (see Section 6.2). Defaults to `1` if absent.
+
+Users who want stronger recovery security may register multiple recovery keys and set a higher threshold. For example, `recovery_threshold: 2` with three registered keys requires any two to cooperate.
+
+The threshold must be at least `1` and must not exceed the number of registered `recovery_keys`. Supplying a threshold when no recovery keys are registered is invalid.
 
 **`linked_ids`** — array. Optional. A list of other Neusnet identities the user voluntarily declares as also belonging to them. See Section 7.
 
-**`aggregate_linked`** — boolean. Optional. The user's preferred default for how other users' clients should treat their linked identities in trust graph computation. `true` means the user prefers their linked identities to be treated as a single node for affinity purposes; `false` (the default if absent) means they prefer them treated as distinct nodes. Other users' clients may override this preference per their own settings — see Section 7.1.
+**`aggregate_linked`** — boolean. Optional. The user's preferred default for how other users' clients should treat their verified linked identities in trust-graph computation. `true` means the user prefers their linked identities to be treated as a single graph node for affinity purposes; `false` (the default if absent) means they prefer them treated as distinct nodes. Other users' clients may override this preference per their own settings; see Section 7.1.
 
-**`proxy`** — boolean. Optional, defaults to `false`. Must be `true` if this identity is an automated agent operating on behalf of another identity — for example, an AI system modeling a human user's rating and posting behavior (see client-recommendations.md, "Personal AI Proxies"). A proxy identity is structurally distinct from a voluntarily linked alternate identity (Section 7): a proxy is a subordinate, derivative agent, not a peer account, and must be disclosed as such rather than presented as an equal identity. Clients must visibly and unambiguously mark all content from a `proxy: true` identity as automated in every context where it appears, not only on the identity document itself.
+**`proxy`** — boolean. Optional. Defaults to `false`. Must be `true` if this identity is an automated agent operating on behalf of another identity — for example, an AI system modeling a human user's rating and posting behavior (see `client-recommendations.md`, "Personal AI Proxies").
 
-**`operator`** — string. Required if `proxy` is `true`, and not permitted otherwise. The user identifier of the human (or other non-proxy identity) this proxy acts on behalf of; it must differ from the proxy's own `id`. A proxy identity's `links` array should also point back to its operator's identity document, and — where the operator wishes to acknowledge the proxy — the operator's own identity document may list the proxy in `links` as well, though this is not required for the proxy's disclosure obligations to be satisfied. Only the `proxy` and `operator` fields on the proxy's own identity document are authoritative for disclosure purposes.
+A proxy identity is structurally distinct from a voluntarily linked alternate identity. A proxy is a subordinate, derivative agent, not a peer account, and should be disclosed as such rather than presented as an equal identity. Clients should clearly and unambiguously mark contributions from a `proxy: true` identity as automated in every context where they appear, not only on the identity document itself.
 
-**`timestamp`** — integer. Unix timestamp of when this version of the identity document was published.
+The field is a self-declaration by the identity; the protocol cannot cryptographically establish whether an account is automated or whether a human operator has omitted the flag.
 
-**`signature`** — string. Cryptographic signature over all other fields in JCS canonical form, using the applicable signing algorithm for the user's identity substrate (see Section 4). For native Neusnet identities this is Ed25519; for alternative substrates the substrate's own signing algorithm applies.
+**`operator`** — string. Required if `proxy` is `true`, and not permitted otherwise. The user identifier of the human or other non-proxy identity this proxy acts on behalf of. It must differ from the proxy's own `id` and must identify a non-proxy identity.
+
+The operator field discloses the relationship between the proxy and its operator. It does not make the operator the author or signer of the proxy's contributions, automatically transfer the operator's trust-graph relationships to the proxy, or merge the two identities. The proxy remains a distinct identity whose contributions can be evaluated in their own right.
+
+The operator's own identity document may link to the proxy, but such acknowledgement is optional. The `proxy` and `operator` fields in the proxy's own identity document are the authoritative self-disclosure for this convention.
+
+**`timestamp`** — integer. Unix timestamp of when this version of the identity document was published. It allows clients to distinguish successive versions, but it is self-reported and does not by itself establish the authority of recovery-key changes or resolve competing key rotations.
+
+**`signature`** — string. Cryptographic signature over all other fields in JCS canonical form, using the applicable signing algorithm for the user's identity substrate (see Section 4). For native Neusnet identities this is Ed25519.
+
+A newer identity document supersedes an older document for ordinary profile information when it has a strictly later timestamp. Documents with equal timestamps but different contents are conflicting versions; clients should not silently assume that one is authoritative. The special problem of determining which identity document governs recovery-key authorization is discussed in Section 8.1.
 
 ### 5.3 Identity Document Discovery
 
-Given a native Neusnet user identifier (`nid1...`), the address of that user's identity document is derived deterministically from their public key as follows:
+For a native Neusnet user identifier (`nid1...`), the address of that user's identity directory is derived deterministically from their public key.
 
-**Step 1 — Derive the IPNS name from the keypair:**
+**Step 1 — Derive the IPNS name from the keypair**
 
 1. Take the 32-byte Ed25519 public key.
-2. Encode it as a `PublicKey` [protobuf](https://protobuf.dev) (key type `Ed25519`, data = the 32 bytes).
+2. Encode it as a `PublicKey` protobuf (key type `Ed25519`, data equal to the 32 public-key bytes).
 3. Compute the SHA-256 multihash of the protobuf encoding.
-4. Encode as a CIDv1 with codec `libp2p-key` and base32 encoding.
+4. Encode the result as a CIDv1 with codec `libp2p-key` and base32 encoding.
 
-This produces the user's IPNS name — the `k51qzi5...`-style identifier seen in examples throughout these documents. This is the native [IPFS](https://ipfs.tech)/IPNS derivation for Ed25519 keypairs, compatible with standard IPFS tooling.
+This produces the user's IPNS name — the `k51qzi5...`-style identifier seen in examples throughout these documents. This is the native IPFS/IPNS derivation for Ed25519 keypairs, compatible with standard IPFS tooling.
 
-**Step 2 — Resolve the IPNS name to a directory:**
+**Step 2 — Resolve the IPNS name to a directory**
 
-The IPNS name resolves to an IPFS [UnixFS](https://github.com/ipfs/specs/blob/main/UNIXFS.md) directory object. All per-user documents are published as named paths under this directory root:
+The IPNS name resolves to an IPFS [UnixFS](https://github.com/ipfs/specs/blob/main/UNIXFS.md) directory object. Per-user documents are published as named paths under this directory root:
 
-```
+```text
 ipns://<user's IPNS name>/
-├── identity.json       ← identity document (this section)
-├── endorsements.json   ← endorsement list (see hosting.md §8.1)
-└── rotations/          ← key rotation declarations (see Section 6)
-    └── <timestamp>.json
+├── identity.json       ← identity document
+├── review-index.json   ← public review index (see hosting.md §6.6)
+└── rotations/          ← key rotation declarations
+    └── <rotation-record>.json
 ```
 
 The identity document is retrieved at:
-```
+
+```text
 ipns://<user's IPNS name>/identity.json
 ```
 
-This structure means a single IPNS record anchors all documents associated with a user's identity. Adding future per-user document types requires only publishing to a new path under the same root, with no change to the IPNS name or derivation formula.
+The public review index is retrieved at:
 
-For alternative substrate identifiers, the discovery mechanism follows the conventions of that substrate:
-- AT Protocol DIDs: discoverable via the AT Protocol DID resolution mechanism
-- Nostr: published as a kind-0 metadata event on Nostr relays, or hosted at `ipns://<derived IPNS name>/identity.json` if the user also maintains an IPFS presence
-- W3C DIDs: resolved via the DID resolution mechanism specified for that DID method
+```text
+ipns://<user's IPNS name>/review-index.json
+```
 
-Clients encountering a user identifier for the first time should attempt identity document discovery lazily — it is not required before displaying or computing with rating records or metadata files that reference that identifier.
+The review index is an optional signed list of public review records and their retrieval locations, as specified in `hosting.md` §6.6. It is not a collection of positive endorsements and does not imply that all listed records have positive values.
+
+The name `review-index.json` is used for new publications because it describes the index's actual function. A client may check the former `endorsements.json` path as a transition aid, but new publishers should use `review-index.json`.
+
+This directory structure means a single IPNS record anchors the documents associated with a native user identity. Adding future per-user document types requires only publishing to a new path under the same root, without changing the IPNS name or derivation formula.
+
+For alternative identity substrates, discovery follows the conventions of that substrate or the relevant Neusnet integration. For example:
+
+- AT Protocol DIDs can be resolved through the AT Protocol DID-resolution mechanism. A Neusnet integration must define how an optional Neusnet identity document is located.
+- Nostr identities may publish identity information through Nostr profile metadata or a Neusnet-specific event convention.
+- W3C DIDs are resolved through the resolution mechanism specified by the relevant DID method.
+
+Clients encountering a user identifier for the first time should attempt identity-document discovery lazily. Retrieving an identity document is not required before displaying or computing with a valid review record that references the identifier.
 
 ---
 
@@ -277,7 +395,9 @@ Clients encountering a user identifier for the first time should attempt identit
 
 ### 6.1 Key Rotation Declaration
 
-A key rotation declaration is a signed record that supersedes one key with another. It enables a user to migrate their identity to a new primary keypair — for example, if their current key is compromised, or if they wish to upgrade their key for any reason.
+A key rotation declaration is a signed record that establishes continuity from one identity credential to another. It enables a user to migrate their identity to a new primary keypair — for example, if their current key is compromised, or if they wish to upgrade their credential.
+
+A standard rotation declaration has this form:
 
 ```json
 {
@@ -286,108 +406,232 @@ A key rotation declaration is a signed record that supersedes one key with anoth
   "old_id":          "<user identifier being retired>",
   "new_id":          "<user identifier taking over>",
   "timestamp":       <unix timestamp>,
-  "old_signature":   "<signature by old key over all other fields except signature fields>",
-  "new_signature":   "<signature by new key over all other fields except signature fields>"
+  "old_signature":   "<signature by old credential>",
+  "new_signature":   "<signature by new credential>"
 }
 ```
 
-A valid standard rotation declaration must be signed by **both** the old key and the new key, proving that whoever controls the new key also controlled the old key at the time of rotation.
+A valid standard rotation declaration must be signed by **both** the old credential and the new credential. This proves that the new credential's controller also controlled the old credential at the time of rotation.
 
-**What is signed.** Every signature on a rotation declaration — `old_signature`, `new_signature`, and each entry of `recovery_signatures` — is made over the JCS canonical form (§4.2) of the same five fields: `neusnet_version`, `type`, `old_id`, `new_id`, and `timestamp`. No signature covers any other signature. (This differs from the rule for other objects, where the single `signature` field is excluded: a rotation carries several signature fields, and all of them are excluded.) `old_id` and `new_id` must differ. A declaration carries exactly one of `old_signature` (a standard rotation) or `recovery_signatures` (a recovery rotation, §6.2); one carrying both is invalid, since it would be ambiguous which authorization it stands on.
+`old_id` and `new_id` must differ.
 
-Upon encountering a valid rotation declaration, clients should:
-- Treat all future content signed by the new key as belonging to the same identity as content previously signed by the old key.
-- Aggregate ratings and affinity across both keys' content for the purposes of trust graph computation.
-- Display a visual indicator that a rotation has occurred, with the timestamp, so users are aware the identity has a history under a different key.
+**What is signed**
 
-**Chains and competing rotations.** Rotations chain: if A rotates to B and B later rotates to C, content signed by any of the three belongs to one identity, whose current key is C. A client follows the chain until it ends or until it reaches a point it cannot follow unambiguously:
-- If valid declarations for the same `old_id` name **different** new identities, that identity is **contested**. A compromised old key can always issue a rotation of its own, so competing valid rotations are a real possibility, and nothing in this specification says which is right (see §8.2). Clients must not silently pick one: they should treat the identity as contested, merge nothing beyond the fork, and say so. Several declarations naming the *same* new identity are not a conflict, however each was authorized.
-- If the chain loops back on itself, it ends at the last identity before the repeat.
-
-A rotation declaration is itself content-addressed and should be propagated alongside the user's identity document.
-
-### 6.2 Recovery Key Rotation
-
-If the primary key is lost but a sufficient quorum of recovery keys were registered (per `recovery_threshold`), those recovery keys may collectively authorize a rotation declaration in place of the old primary key.
+Every signature on a rotation declaration — `old_signature`, `new_signature`, and each entry of `recovery_signatures` in a recovery rotation — is made over the JCS canonical form of the same five fields:
 
 ```json
 {
-  "neusnet_version":     1,
-  "type":                "key_rotation",
-  "old_id":              "<user identifier being retired>",
-  "new_id":              "<user identifier taking over>",
-  "recovery_signatures": [
-    {
-      "recovery_key": "<nid1... encoded recovery public key>",
-      "signature":    "<signature by this recovery key over all fields except all signature fields>"
-    }
-  ],
-  "new_signature":       "<signature by new primary key over all fields except all signature fields>",
-  "timestamp":           <unix timestamp>
+  "neusnet_version": 1,
+  "type": "key_rotation",
+  "old_id": "<old identifier>",
+  "new_id": "<new identifier>",
+  "timestamp": 0
 }
 ```
 
-Clients verify this declaration by:
-1. Determining the recovery keys and threshold authorized for `old_id`: the `recovery_keys` and `recovery_threshold` of the identity document the client treats as authoritative for it (§8.1 explains why which document that is, is not obvious).
-2. Counting the **distinct** authorized recovery keys that have a valid signature among the `recovery_signatures`. An entry from a key that is not authorized, or whose signature does not verify, is *ignored* rather than invalidating the declaration — `recovery_signatures` is not covered by any signature, so a relay could append entries — and a key counts once however many times it is listed (otherwise one key listed twice would satisfy a threshold of 2).
-3. Confirming that this count meets or exceeds the `recovery_threshold` (defaulting to 1 if unset; it is never less than 1, §5.2).
-4. Verifying `new_signature` against the new primary key.
+No signature covers any other signature. The signature fields are all excluded from the common signed payload.
 
-If all checks pass, the rotation is valid and treated identically to a standard rotation.
+A declaration carries exactly one of `old_signature` (a standard rotation) or `recovery_signatures` (a recovery rotation). A declaration carrying both is invalid, since it would be ambiguous which authorization mechanism it relies on. Both forms require a valid `new_signature`.
+
+Upon encountering an unambiguous valid rotation declaration, clients should:
+
+- Treat the old and new identifiers as credentials belonging to the same logical identity.
+- Resolve user references through the rotation history so that the old and new identifiers are not presented as unrelated users.
+- Recognize that reviews and other signed records issued under the old identifier remain attributable to the same identity.
+- Display a clear indicator that a rotation has occurred, including the timestamp and the previous identifier, so users are aware the identity has a history under a different credential.
+
+The original signed records must be preserved. A rotation does not rewrite the `reviewer` field of previously published review records, change their signatures, or alter their logical review identifiers.
+
+**Chains and competing rotations**
+
+Rotations chain: if A rotates to B and B later rotates to C, content signed under any of the three credentials belongs to one identity, whose current credential is C.
+
+A client follows the chain until it ends or until it reaches a point it cannot follow unambiguously:
+
+- If valid declarations for the same `old_id` name **different** new identities, the identity is **contested**. A compromised old credential can issue a rotation of its own, so competing valid rotations are a real possibility. Nothing in this specification says which declaration is authoritative. Clients must not silently pick one; they should mark the identity as contested and avoid merging identities beyond the fork.
+- Several valid declarations naming the same `new_id` do not create a fork, although each declaration must still be independently authorized.
+- If a chain loops back on itself, traversal ends at the last identity before the repeated identifier. Clients should report the cycle as an invalid or contested identity history rather than continue indefinitely.
+
+A rotation declaration is itself content-addressable and should be propagated alongside the identity document.
+
+### 6.2 Recovery Key Rotation
+
+If the primary credential is lost but a sufficient quorum of recovery keys was registered, those recovery keys may collectively authorize a rotation declaration in place of the old credential.
+
+A recovery rotation has this form:
+
+```json
+{
+  "neusnet_version": 1,
+  "type": "key_rotation",
+  "old_id": "<user identifier being retired>",
+  "new_id": "<user identifier taking over>",
+  "recovery_signatures": [
+    {
+      "recovery_key": "<nid1... encoded recovery public key>",
+      "signature": "<signature by this recovery key>"
+    }
+  ],
+  "new_signature": "<signature by new credential>",
+  "timestamp": 0
+}
+```
+
+Clients verify a recovery declaration by:
+
+1. Determining the recovery keys and threshold authorized for `old_id`, using the identity document that the client treats as authoritative for that identity. Section 8.1 explains why this is not straightforward.
+2. Counting the **distinct** authorized recovery keys that have a valid signature among the `recovery_signatures`.
+3. Ignoring entries from keys that are not authorized or whose signatures do not verify. Since the array of recovery signatures is not itself covered by a signature, a relay could append entries. A key counts only once, however many times it is listed.
+4. Confirming that the number of distinct valid authorized signatures meets or exceeds the `recovery_threshold`, defaulting to `1` if that field is absent.
+5. Verifying `new_signature` against the new primary credential.
+
+If all checks pass, the recovery rotation is valid and treated identically to a standard rotation for identity continuity.
+
+A recovery rotation is not authorized by the old primary credential. Its authority comes from the recovery keys registered for that identity before the loss or compromise of the primary credential.
 
 ### 6.3 Rotation Declaration Discovery
 
-A rotation declaration is published under the `/rotations/` path of the **new** identity's IPNS directory (see Section 5.3), each declaration stored as a separate file named by its Unix timestamp:
+A rotation declaration is published under the `/rotations/` path of the **new** identity's IPNS directory:
 
+```text
+ipns://<new identity's IPNS name>/rotations/<rotation-record>.json
 ```
-ipns://<new identity's IPNS name>/rotations/<timestamp>.json
-```
 
-It goes under the new identity because the new key is the one party that can always write there: after a recovery rotation the old key is lost by assumption, so the old identity's directory can no longer be updated. A standard rotation may *also* be published under the old identity's `/rotations/` directory before the old key is retired, which lets clients that still follow the old identity learn of it directly.
+The filename should uniquely identify the declaration. A timestamp alone may not be sufficient because two competing declarations can have the same timestamp; a content-derived identifier or another collision-resistant naming convention is preferable.
 
-When a client accesses an identity document, it should lazily check that identity's `/rotations/` directory, whose listing indexes every rotation declaration naming that identity as `new_id`. A client that follows only the *old* identity, and finds no declaration there, learns of a rotation by propagation instead: when it encounters the new identity (its content, its rating collection, an endorsement list) it reads that identity's `/rotations/` directory and thereby learns whom it succeeds, and clients should pin and gossip the rotation declarations of identities with positive affinity alongside their identity documents (§5.1). See §8.3.
+The declaration goes under the new identity because the new credential is the one party that can always publish there. After a recovery rotation, the old credential is assumed to be unavailable, so the old identity's directory may no longer be updated.
+
+A standard rotation may also be published under the old identity's `/rotations/` directory before the old credential is retired. This lets clients that still follow the old identity learn of the rotation directly.
+
+When a client accesses an identity document, it should lazily check the associated `/rotations/` directory for declarations naming that identity as `new_id`. A client that follows only the old identity, and finds no declaration there, may learn of a rotation through propagation instead: when it encounters the new identity (its content, its review records, or its public review index), it can read that identity's `/rotations/` directory and discover whom it succeeds.
+
+Clients should cache and propagate valid rotation declarations alongside the associated identity documents so that identity continuity can be reconstructed by other peers.
+
+### 6.4 Identity Continuity in the Review Graph
+
+A valid, unambiguous rotation chain establishes that its identifiers belong to one logical user. Clients should not treat the old and new credentials as independent users merely because their identifiers differ.
+
+The identifiers and signatures in existing review records remain unchanged. A review issued under an old credential is still verified using the rotation history and attributed to the same logical identity. A review issued under the new credential is likewise attributed to that identity.
+
+For purposes of resolving user entities and displaying relationships, clients should recognize the rotation chain as one identity. However, identity continuity does not by itself rewrite a review's identity tuple or its derived `review:` identifier.
+
+This creates an unresolved interaction with review supersedence: `reviewer` is part of the review identity tuple, so a review issued under a new identifier may not have the same tuple as an otherwise corresponding review issued under an old identifier. The same issue affects editing or continuing a post originally created under the old credential.
+
+Clients must not silently treat two records with different review identifiers as the same signed record. The exact rules for cross-credential review supersedence and continuity of post identifiers require further specification (see Section 8.4).
 
 ---
 
 ## 7. Voluntary Identity Linking
 
-A user who maintains multiple Neusnet identities may voluntarily declare them as linked by including identity link records in each identity's `linked_ids` array.
+A user who maintains multiple Neusnet identities may voluntarily declare them as linked by including identity-link records in each identity's `linked_ids` array.
 
-An identity link record is:
+An identity-link record has this form:
 
 ```json
 {
   "linked_id": "<user identifier of the other identity>",
-  "timestamp": <unix timestamp>,
-  "signature": "<signature by the linking identity's key>"
+  "timestamp": 0,
+  "signature": "<signature by the linking identity's credential>"
 }
 ```
 
-The `signature` is made by the linking identity — the owner of the document the record appears in — over the JCS canonical form (identity.md §4.2) of `{ "linked_id", "timestamp" }`, so a record can be checked on its own as well as through its document's signature. An identity must not link to itself, and a document holds at most one record per linked identity.
+The signature is made by the linking identity — the owner of the document in which the record appears — over the JCS canonical form of the object containing only `linked_id` and `timestamp`. A link can therefore be checked on its own as well as through the identity document's signature.
 
-For a link to be considered verified, **both identities must have declared the link** — identity A must include a link to B, and B must include a link to A, each signed by their respective keys. A unilateral declaration is shown as unverified.
+An identity must not link to itself, and a document may hold at most one current link record per linked identity.
+
+For a link to be considered **verified**, both identities must have declared the link:
+
+- Identity A must include a valid signed link to B.
+- Identity B must include a valid signed link to A.
+
+A unilateral declaration is displayed as unverified. The mutual declarations establish that the controllers of both identities have consented to associate them as belonging to the same person or operator. They do not prove a legal identity.
+
+A user may remove a link by omitting it from a newer identity document. Since mutual verification requires both declarations to be present, removal by either party makes the link unverified. A later link requires a new current declaration.
 
 Linking is entirely voluntary. The protocol has no mechanism to detect or reveal unlinked identities belonging to the same person.
 
+A verified identity link is not a key rotation. It does not establish that one identity replaces the other, and neither identity's signature key becomes valid for the other. The identities remain independently verifiable credentials.
+
 ### 7.1 Aggregation Preferences for Linked Identities
 
-Whether linked identities are treated as a single node or as distinct nodes in the trust graph is governed by a two-layer preference system:
+Whether verified linked identities are treated as a single node or as distinct nodes in the trust graph is governed by a two-layer preference system.
 
-**Layer 1 — The identity owner's preference**: The `aggregate_linked` field in the identity document expresses the owner's preferred default. `true` means they prefer others to treat their linked identities as one node for affinity purposes; `false` (the default if absent) means they prefer them treated as distinct. This preference applies to the cluster as a whole — if any identity in a mutually-verified cluster sets `aggregate_linked: true`, clients should treat that as the owner's preference for the cluster. A cluster is the **connected component** of the mutual-link graph: if A and B mutually link, and B and C mutually link, all three form one cluster for this purpose even though A and C never declared each other directly — not a requirement that every pair in an N-member cluster separately link the other N−1.
+**Layer 1 — The identity owner's preference**
 
-**Layer 2 — The viewer's client setting**: Each user's client may override the owner's preference categorically:
-- *Respect owner preference* (default): aggregate or separate per each owner's `aggregate_linked` value
-- *Always aggregate verified links*: treat all mutually-verified linked identities as one node regardless of owner preference
-- *Always treat separately*: treat all identities as distinct nodes regardless of owner preference
+The `aggregate_linked` field in the identity document expresses the owner's preferred default.
 
-This design ensures identity owners have meaningful control over their default presentation while preserving each user's ultimate sovereignty over their own trust graph computation.
+- `true` means the owner prefers their verified linked identities to be treated as one graph node for affinity purposes.
+- `false` (the default if absent) means the owner prefers them treated as distinct identities.
+
+This preference applies to the mutually linked cluster as a whole. If any identity in a verified cluster sets `aggregate_linked: true`, clients should interpret that as the owner's preference for the cluster to be aggregated.
+
+A cluster is the **connected component** of the mutual-link graph. If A and B mutually link, and B and C mutually link, all three form one cluster for this purpose, even though A and C have not separately declared a direct link to each other.
+
+**Layer 2 — The viewer's client setting**
+
+Each user's client may override the owner's preference categorically:
+
+- **Respect owner preference** (default): aggregate or separate each verified cluster according to its members' `aggregate_linked` settings.
+- **Always aggregate verified links:** treat all mutually verified linked identities as one node regardless of owner preference.
+- **Always treat separately:** treat all identities as distinct nodes regardless of owner preference.
+
+This gives identity owners a meaningful way to express their preferred presentation while preserving each viewer's ultimate control over their own graph computation.
+
+Aggregation of linked identities does not change the underlying signed records or their original reviewer identifiers. It changes how the client interprets the corresponding user entities for graph computation. The exact treatment of multiple current reviews from different linked identities that collapse onto the same reviewer-target-dimension combination remains an open issue (see Section 8.5).
 
 ---
 
 ## 8. Open Questions
 
-**8.1 Which identity document is authoritative for recovery keys?** A recovery rotation is authorized by the recovery keys registered for the old identity — but the identity document that registers them is itself signed by the primary key. A compromised primary key can therefore publish a new document naming recovery keys of the attacker's choosing and then "recover" the identity to itself; "the most recent identity document" is not a safe answer. One direction worth considering: a change to `recovery_keys` or `recovery_threshold` takes effect for *authorizing rotations* only after a grace period (for instance 14–30 days) from when clients first observe it, with the previous set remaining authoritative in the meantime — giving a legitimate owner time to notice and act with the original recovery keys. The reference implementation takes the authorized recovery set as an input to verification rather than choosing a policy.
+**8.1 Which identity document is authoritative for recovery keys?**
 
-**8.2 Competing rotations.** A compromised primary key can issue a standard rotation to a key of the attacker's choosing, and the legitimate owner can answer with a recovery rotation: two valid declarations for the same `old_id`, naming different successors. Timestamps cannot arbitrate — they are self-reported, and an attacker can backdate. One direction: a recovery-authorized rotation outranks a standard one (recovery exists for precisely this case), while competing declarations of the same kind stay contested until the user resolves them. §6.1 currently requires only that clients not pick silently; the reference implementation reports the fork (`contested`) and leaves the policy to the client.
+A recovery rotation is authorized by the recovery keys registered for the old identity — but the identity document that registers them is itself signed by the primary credential. A compromised primary credential can therefore publish a new document naming recovery keys of the attacker's choosing and then use those keys to "recover" the identity to itself.
 
-**8.3 Finding a successor from the old identity alone.** Because a recovery rotation cannot be written under the old identity (§6.3), a client that tracks only the old identity and never encounters the new one has no direct way to learn of the rotation; it depends on propagation. Whether that is sufficient, or whether identity documents should carry a pointer to the identity they succeed (so that a client who meets the new identity can confirm and cross-check the claim), is open.
+"Use the most recent identity document" is not a safe answer, because the attacker can sign a new identity document after compromising the primary key.
+
+One possible direction is to make recovery-key changes effective for authorizing rotations only after a grace period (for instance, 14–30 days) from when clients first observe the change, with the previous set remaining authoritative during that interval. This could give a legitimate owner time to notice a fraudulent change and act with the original recovery keys.
+
+Other approaches could make changes to recovery keys require authorization from the existing recovery quorum, or establish a separately signed, append-only recovery-policy history. The right balance between initial setup, later flexibility, and resistance to primary-key compromise remains unresolved.
+
+**8.2 Competing rotations.**
+
+A compromised primary credential can issue a standard rotation to a key of the attacker's choosing, while the legitimate owner can answer with a recovery rotation. This can produce two valid declarations for the same `old_id`, naming different successors.
+
+Timestamps cannot reliably arbitrate: they are self-reported, and an attacker can backdate a declaration.
+
+One possible direction is for a recovery-authorized rotation to outrank a standard rotation, since recovery exists partly to handle compromise of the primary credential. Competing declarations of the same kind could remain contested until the user resolves them.
+
+Section 6.1 currently requires clients not to choose silently. The reference implementation may report such a fork as `contested` and leave the policy to the client.
+
+**8.3 Finding a successor from the old identity alone.**
+
+Because a recovery rotation cannot be written under the old identity's directory when the old credential is lost, a client that tracks only the old identity and never encounters the new one has no direct way to learn of the rotation. It depends on propagation from peers or on encountering the new identity elsewhere.
+
+One possible improvement would be for a new identity document to include a pointer to the identity it succeeds, allowing a client that encounters the new identity to confirm and cross-check the claim. Whether that is sufficient, or whether the old identity needs some additional discovery mechanism, remains open.
+
+**8.4 Review identity and post continuity across key rotation.**
+
+The review identity tuple includes the `reviewer` identifier, and a post's stable review identifier is derived from that tuple. When an identity rotates to a new credential, a new review issued under the new identifier may not share the tuple or identifier of an otherwise corresponding review issued under the old credential.
+
+This raises several related questions:
+
+- Should a new credential be able to update an existing review while retaining the old `reviewer` identifier?
+- Should clients treat records from different credentials in one verified rotation chain as competing versions of the same logical review when their targets and dimensions match?
+- How should a post created under the old credential retain its review identifier when edited after rotation?
+- How should clients avoid counting duplicate reviews from the same logical user as separate contributions?
+
+The identity specification establishes continuity of the user, but the precise cross-credential rules for review supersedence and post identity must be coordinated with `reviews.md`.
+
+**8.5 Aggregation of linked identities and overlapping reviews.**
+
+The `aggregate_linked` preference allows a client to treat a mutually linked identity cluster as one graph node. However, two identities in that cluster may have independently issued current reviews of the same target in the same dimension.
+
+The protocol must eventually define whether these remain separate contributions when the identities are aggregated, whether one supersedes another under some rule, or whether the client should retain separate reviewer provenance while aggregating only affinity relationships.
+
+This issue is distinct from key rotation: linked identities remain independent credentials, whereas rotated identifiers represent successive credentials for one identity.
+
+**8.6 Alternative identity signing profiles.**
+
+Alternative identity substrates can provide stable user identifiers and public verification keys, but their native signing formats are not necessarily designed to sign arbitrary Neusnet JSON objects directly.
+
+A complete integration profile is needed for each supported substrate. It must define the exact signed payload, signature representation, key resolution, historical verification, and rotation behavior. The protocol should not imply full compatibility merely because an identity identifier can be resolved or used for login.
