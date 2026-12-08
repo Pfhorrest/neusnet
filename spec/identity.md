@@ -20,7 +20,7 @@ An identity is distinct from the content and reviews associated with it. A revie
 
 Identity continuity, voluntary identity linking, and proxy-operator relationships are also distinct concepts:
 
-- **Key rotation** establishes continuity between successive credentials for one identity.
+- **Key rotation** establishes continuity between successive credentials for one logical identity.
 - **Voluntary linking** lets users declare that multiple otherwise independent identities belong to them.
 - **Proxy operation** identifies an automated identity acting on behalf of another identity without merging the two.
 
@@ -178,7 +178,7 @@ Clients should encourage users to maintain secure backups of their private keys 
 
 At identity creation, users are strongly encouraged to generate and register one or more **recovery keypairs** — independent Ed25519 keypairs stored separately from the primary key, such as on paper, a hardware token, or with trusted contacts.
 
-Recovery keys are registered by including their public identifiers in the user's identity document (Section 5). A sufficient quorum of recovery keys, determined by the `recovery_threshold` field, can authorize a rotation declaration (Section 6.2) to migrate the identity to a new primary credential if the original is lost or compromised.
+Recovery keys are registered by including their public identifiers in the user's identity document (Section 5). A sufficient quorum of recovery keys, determined by the `recovery_threshold` field, can authorize a rotation declaration (Section 6.3) to migrate the identity to a new primary credential if the original is lost or compromised.
 
 For this version of the recovery mechanism, recovery keys are native `nid1`-identified Ed25519 keys, regardless of the identity substrate used by the primary identity.
 
@@ -202,7 +202,7 @@ The signature scheme must authenticate the exact Neusnet object contents. A plat
 
 ### 4.2 Canonicalization
 
-Before signing, the object to be signed — a review record, identity document, identity-link record, or rotation declaration — is serialized to its canonical form using **JCS — JSON Canonicalization Scheme ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785))**:
+Before signing, the object to be signed — a review record, identity document, identity-link record, recovery-policy authorization, or rotation declaration — is serialized to its canonical form using **JCS — JSON Canonicalization Scheme ([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785))**:
 
 - Object keys are sorted lexicographically at all levels.
 - Insignificant whitespace is omitted.
@@ -217,7 +217,7 @@ This is distinct from the NFKC normalization specified for ordinary category ide
 
 For ordinary signed objects, all signature fields are excluded from the object before canonicalization and signing. All other fields are included.
 
-Rotation declarations are a special case because they may contain several signatures. Their signature fields are all excluded when constructing the common payload described in Section 6.1.
+Rotation declarations and recovery-policy authorizations are special cases because they may contain several signatures. Their signature fields are all excluded when constructing the common payload specified in their respective sections.
 
 ### 4.3 Signature Encoding
 
@@ -254,7 +254,7 @@ For native Neusnet identities, identity documents are hosted in the user's IPNS 
 
 The identity document at that address may be updated over time; each version is a distinct content-addressed object.
 
-Clients that access an identity document should also lazily check for any rotation declarations associated with that identity (see Section 6.3). Identity documents and rotation declarations should be cached and retained according to local resource policies. They are small and may be important for identifying reviewers, resolving user-target references, verifying identity continuity, and interpreting linked identities. A client should not treat a user's negative rating or affinity as a reason to consider their identity information intrinsically invalid or useless.
+Clients that access an identity document should also lazily check for any rotation declarations associated with that identity (see Section 6.4). Identity documents and rotation declarations should be cached and retained according to local resource policies. They are small and may be important for identifying reviewers, resolving user-target references, verifying identity continuity, and interpreting linked identities. A client should not treat a user's negative rating or affinity as a reason to consider their identity information intrinsically invalid or useless.
 
 For alternative identity substrates, identity-document discovery follows the relevant substrate or integration convention. The protocol does not require every alternative identity system to host a Neusnet identity document at an IPNS path.
 
@@ -264,22 +264,23 @@ An identity document is a signed JSON object:
 
 ```json
 {
-  "neusnet_version":    1,
-  "type":               "identity",
-  "id":                 "<user identifier>",
-  "display_name":       "<string>",
-  "bio":                "<string>",
-  "avatar":             "<absolute URI>",
-  "links":              [ <link>, ... ],
-  "status":             "<string>",
-  "recovery_keys":      ["<nid1... encoded public key>", "..."],
-  "recovery_threshold": <integer>,
-  "linked_ids":         [ <identity link>, ... ],
-  "aggregate_linked":   <boolean>,
-  "proxy":              <boolean>,
-  "operator":           "<user identifier>",
-  "timestamp":          <unix timestamp>,
-  "signature":          "<signature over all other fields>"
+  "neusnet_version":             1,
+  "type":                        "identity",
+  "id":                           "<user identifier>",
+  "display_name":                 "<string>",
+  "bio":                          "<string>",
+  "avatar":                       "<absolute URI>",
+  "links":                        [ <link>, ... ],
+  "status":                       "<string>",
+  "recovery_keys":                ["<nid1... encoded public key>", "..."],
+  "recovery_threshold":           <integer>,
+  "recovery_policy_signatures":   [ <recovery policy signature>, ... ],
+  "linked_ids":                   [ <identity link>, ... ],
+  "aggregate_linked":             <boolean>,
+  "proxy":                        <boolean>,
+  "operator":                     "<user identifier>",
+  "timestamp":                    <unix timestamp>,
+  "signature":                    "<signature over all other fields>"
 }
 ```
 
@@ -289,7 +290,7 @@ Optional fields should be omitted when unused rather than included with arbitrar
 
 **`type`** — string. Must be `"identity"`. Distinguishes identity documents from review records, review indexes, rotation declarations, and other Neusnet JSON objects.
 
-**`id`** — string. The user identifier this document describes. Must match the identity whose credential verifies the document's `signature`.
+**`id`** — string. The user identifier this document describes. Must match the identity credential that verifies the document's `signature`.
 
 **`display_name`** — string. Optional. A human-readable name the user wishes to be known by. It is not unique or independently verified. Multiple users may use the same display name.
 
@@ -308,13 +309,20 @@ Links are user-provided claims. They are not automatically verified. The externa
 
 Clients may display status alongside the user's display name in profile views, user browsers, and other social interfaces. There is no protocol-level mechanism for distinguishing online from offline presence. `status` is purely a user-published string, and its freshness is indicated by the identity document's `timestamp`.
 
-**`recovery_keys`** — array of strings. Optional but strongly recommended. One or more `nid1`-encoded public keys of the user's registered recovery keypairs. Entries must be distinct — a key listed twice must not count twice toward a threshold — and must differ from the identity's own key where the primary identity is also a native `nid1` identity. A single recovery key is the recommended default for most users.
+**`recovery_keys`** — array of strings. Optional but strongly recommended. One or more `nid1`-encoded public keys of the user's registered recovery keypairs. Entries must be distinct and must be listed in lexicographic order by their encoded identifier. If the primary identity is also a native `nid1` identity, a recovery key must differ from the primary key. A single recovery key is the recommended default for most users.
 
-**`recovery_threshold`** — integer. Optional. The minimum number of recovery-key signatures required to authorize a recovery rotation (see Section 6.2). Defaults to `1` if absent.
+The array may be omitted when no recovery keys have been registered. Once a nonempty recovery-key set has been established, changes to that set require authorization by the previously established recovery quorum, as specified below.
 
-Users who want stronger recovery security may register multiple recovery keys and set a higher threshold. For example, `recovery_threshold: 2` with three registered keys requires any two to cooperate.
+**`recovery_threshold`** — integer. Optional. The minimum number of recovery-key signatures required to authorize a recovery rotation or a subsequent recovery-policy change (see Sections 6.2 and 6.3). Defaults to `1` if `recovery_keys` is present and this field is omitted.
 
 The threshold must be at least `1` and must not exceed the number of registered `recovery_keys`. Supplying a threshold when no recovery keys are registered is invalid.
+
+**`recovery_policy_signatures`** — array. Optional. A list of signatures by the previously registered recovery keys authorizing a change to `recovery_keys` or `recovery_threshold`. Each entry has:
+
+- `recovery_key` — required `nid1` identifier of a recovery key in the previously accepted recovery policy.
+- `signature` — required signature by that key over the recovery-policy-change payload defined in Section 6.2.
+
+This field is required when an identity document changes an already established, nonempty recovery policy. It must be omitted when the recovery policy has not changed or when the first recovery policy is being established. The identity document's ordinary `signature` must also be valid; recovery-policy signatures do not replace the primary identity signature on the document.
 
 **`linked_ids`** — array. Optional. A list of other Neusnet identities the user voluntarily declares as also belonging to them. See Section 7.
 
@@ -336,7 +344,9 @@ The operator's own identity document may link to the proxy, but such acknowledge
 
 **`signature`** — string. Cryptographic signature over all other fields in JCS canonical form, using the applicable signing algorithm for the user's identity substrate (see Section 4). For native Neusnet identities this is Ed25519.
 
-A newer identity document supersedes an older document for ordinary profile information when it has a strictly later timestamp. Documents with equal timestamps but different contents are conflicting versions; clients should not silently assume that one is authoritative. The special problem of determining which identity document governs recovery-key authorization is discussed in Section 8.1.
+A newer identity document supersedes an older document for ordinary profile information when it has a strictly later timestamp. Documents with equal timestamps but different contents are conflicting versions; clients should not silently assume that one is authoritative.
+
+An identity document that changes an established recovery policy without valid authorization by the previous recovery quorum must not replace the previously accepted recovery policy. Clients may still use its other valid profile information, but must retain the previous recovery keys and threshold as authoritative. This prevents an attacker with only the primary credential from changing the keys that would be needed to recover the identity.
 
 ### 5.3 Identity Document Discovery
 
@@ -377,7 +387,7 @@ ipns://<user's IPNS name>/review-index.json
 
 The review index is an optional signed list of public review records and their retrieval locations, as specified in `hosting.md` §6.6. It is not a collection of positive endorsements and does not imply that all listed records have positive values.
 
-The name `review-index.json` is used for new publications because it describes the index's actual function. A client may check the former `endorsements.json` path as a transition aid, but new publishers should use `review-index.json`.
+The name `review-index.json` describes the index's actual function. A client may check the former `endorsements.json` path as a transition aid, but new publishers should use `review-index.json`.
 
 This directory structure means a single IPNS record anchors the documents associated with a native user identity. Adding future per-user document types requires only publishing to a new path under the same root, without changing the IPNS name or derivation formula.
 
@@ -387,7 +397,7 @@ For alternative identity substrates, discovery follows the conventions of that s
 - Nostr identities may publish identity information through Nostr profile metadata or a Neusnet-specific event convention.
 - W3C DIDs are resolved through the resolution mechanism specified by the relevant DID method.
 
-Clients encountering a user identifier for the first time should attempt identity-document discovery lazily. Retrieving an identity document is not required before displaying or computing with a valid review record that references the identifier.
+Clients encountering a user identifier for the first time should attempt identity-document discovery lazily. Retrieving an identity document is not required before displaying or computing with a valid review record that references that identifier.
 
 ---
 
@@ -405,6 +415,7 @@ A standard rotation declaration has this form:
   "type":            "key_rotation",
   "old_id":          "<user identifier being retired>",
   "new_id":          "<user identifier taking over>",
+  "recovery_policy": null,
   "timestamp":       <unix timestamp>,
   "old_signature":   "<signature by old credential>",
   "new_signature":   "<signature by new credential>"
@@ -417,7 +428,7 @@ A valid standard rotation declaration must be signed by **both** the old credent
 
 **What is signed**
 
-Every signature on a rotation declaration — `old_signature`, `new_signature`, and each entry of `recovery_signatures` in a recovery rotation — is made over the JCS canonical form of the same five fields:
+Every signature on a rotation declaration — `old_signature`, `new_signature`, and each entry of `recovery_signatures` in a recovery rotation — is made over the JCS canonical form of the same fields:
 
 ```json
 {
@@ -425,36 +436,117 @@ Every signature on a rotation declaration — `old_signature`, `new_signature`, 
   "type": "key_rotation",
   "old_id": "<old identifier>",
   "new_id": "<new identifier>",
+  "recovery_policy": "<policy hash or null>",
   "timestamp": 0
 }
 ```
 
 No signature covers any other signature. The signature fields are all excluded from the common signed payload.
 
-A declaration carries exactly one of `old_signature` (a standard rotation) or `recovery_signatures` (a recovery rotation). A declaration carrying both is invalid, since it would be ambiguous which authorization mechanism it relies on. Both forms require a valid `new_signature`.
+A standard rotation has `recovery_policy: null` and carries `old_signature`. A recovery rotation identifies the exact recovery policy used to authorize it and carries `recovery_signatures` instead. A declaration must not carry both `old_signature` and `recovery_signatures`. Both forms require a valid `new_signature`.
+
+**Identity continuity**
 
 Upon encountering an unambiguous valid rotation declaration, clients should:
 
 - Treat the old and new identifiers as credentials belonging to the same logical identity.
-- Resolve user references through the rotation history so that the old and new identifiers are not presented as unrelated users.
-- Recognize that reviews and other signed records issued under the old identifier remain attributable to the same identity.
-- Display a clear indicator that a rotation has occurred, including the timestamp and the previous identifier, so users are aware the identity has a history under a different credential.
+- Resolve user references through the rotation history so that the old and new credentials are not presented as unrelated users.
+- Recognize that reviews and other signed records issued under the old credential remain attributable to the same logical identity.
+- Display a clear indicator that a rotation has occurred, including the timestamp and previous identifier, so users are aware the identity has a history under a different credential.
 
-The original signed records must be preserved. A rotation does not rewrite the `reviewer` field of previously published review records, change their signatures, or alter their logical review identifiers.
+The original signed records must be preserved. A rotation does not rewrite the `reviewer` field of previously published review records or change their signatures. It changes how clients resolve the reviewer identity and determine which credential's records are authoritative for a logical review.
 
 **Chains and competing rotations**
 
-Rotations chain: if A rotates to B and B later rotates to C, content signed under any of the three credentials belongs to one identity, whose current credential is C.
+Rotations chain: if A rotates to B and B later rotates to C, content signed under any of the three credentials belongs to one logical identity, whose current credential is C.
 
 A client follows the chain until it ends or until it reaches a point it cannot follow unambiguously:
 
-- If valid declarations for the same `old_id` name **different** new identities, the identity is **contested**. A compromised old credential can issue a rotation of its own, so competing valid rotations are a real possibility. Nothing in this specification says which declaration is authoritative. Clients must not silently pick one; they should mark the identity as contested and avoid merging identities beyond the fork.
-- Several valid declarations naming the same `new_id` do not create a fork, although each declaration must still be independently authorized.
+- If valid declarations for the same `old_id` name different new identities, the identity is contested unless one declaration has the authority precedence described below.
+- Several declarations naming the same `new_id` do not create a conflict, although each declaration must still be independently validated.
 - If a chain loops back on itself, traversal ends at the last identity before the repeated identifier. Clients should report the cycle as an invalid or contested identity history rather than continue indefinitely.
+
+**Precedence between standard and recovery rotations**
+
+A valid recovery-authorized rotation takes precedence over a standard rotation when both name the same `old_id` but different successors. Recovery exists specifically to allow the owner to regain control when the old primary credential may have been compromised; allowing the old credential's standard signature to override the recovery quorum would defeat that purpose.
+
+The rules are:
+
+1. A valid recovery-authorized rotation outranks any standard rotation from the same old credential, regardless of timestamps.
+2. Multiple valid recovery-authorized rotations naming the same successor are compatible.
+3. Multiple valid recovery-authorized rotations naming different successors leave the identity contested; clients must not choose among them based only on timestamps.
+4. If there is no valid recovery-authorized rotation, competing standard rotations naming different successors remain contested.
+5. Once a recovery-authorized successor is established, a competing standard declaration from the retired credential cannot redirect the identity elsewhere.
 
 A rotation declaration is itself content-addressable and should be propagated alongside the identity document.
 
-### 6.2 Recovery Key Rotation
+### 6.2 Recovery Policy Changes
+
+The `recovery_keys` and `recovery_threshold` fields in an identity document together define the identity's **recovery policy**. Once a nonempty recovery-key set has been established, later changes to either the key list or threshold require authorization by the previously established recovery quorum.
+
+This prevents a compromised primary credential from replacing the recovery keys with keys controlled by the attacker and then using the replacement keys to authorize a fraudulent recovery.
+
+**Initial policy**
+
+The first recovery policy may be established by the current primary identity credential alone, through the ordinary signature on the identity document. If the user has not yet registered recovery keys, they may establish the initial set later while they still control the primary credential.
+
+This is an unavoidable bootstrap exception: before any recovery keys have been registered, there is no existing recovery quorum that can authorize their introduction. Users should therefore establish their initial recovery policy before there is reason to suspect that the primary credential has been compromised.
+
+**Subsequent changes**
+
+When an identity document changes an already established recovery policy, it must include enough distinct, valid signatures from the *previous* recovery keys to meet the previous `recovery_threshold`.
+
+Each recovery-policy signature covers this payload:
+
+```json
+{
+  "neusnet_version": 1,
+  "type": "recovery_policy_change",
+  "identity": "<canonical logical identity identifier>",
+  "previous_policy_hash": "sha256:<digest>",
+  "recovery_keys": ["<new recovery key>", "..."],
+  "recovery_threshold": 2,
+  "timestamp": 0
+}
+```
+
+The `identity` field identifies the logical identity whose recovery policy is changing. For a rotated identity, this is the canonical identifier of the rotation chain, as defined in Section 6.5.
+
+`previous_policy_hash` is calculated as:
+
+```text
+SHA-256(
+    UTF8("neusnet-recovery-policy-v1\0")
+    || UTF8(JCS({
+         "identity": <canonical logical identity identifier>,
+         "recovery_keys": <previous recovery-key identifiers in lexicographic order>,
+         "recovery_threshold": <previous effective threshold>
+       }))
+)
+```
+
+For this calculation, an omitted `recovery_threshold` defaults to `1` when recovery keys are present. The array of recovery keys is treated as a set and is sorted lexicographically by identifier before hashing.
+
+The new `recovery_keys` and `recovery_threshold` fields in the signed payload are the proposed replacement policy. They must be normalized in the same way. The signatures are included in the identity document but excluded from the recovery-policy-change payload itself.
+
+The primary identity signature on the new identity document is still required. The recovery signatures authorize the policy change; they do not replace the identity document's ordinary signature.
+
+A recovery-policy update must be authorized by the old policy, not the proposed new policy. This means:
+
+- A key being removed from the recovery list must participate in authorizing its removal if it is part of the previous quorum.
+- A newly added key cannot authorize its own addition.
+- Changing the threshold requires the previous threshold to be satisfied.
+- The same previous policy cannot authorize two different replacement policies without clients recognizing the resulting conflict.
+
+A client must compare a proposed change with the last recovery policy it has accepted. If the policy is unchanged, no `recovery_policy_signatures` are required. If a previously established policy changes, the client verifies the signatures against the previous policy's keys and threshold. An invalid or missing quorum must not replace the previous accepted policy, even if the rest of the identity document has a valid primary signature.
+
+A client that has not yet obtained the previously accepted policy cannot safely verify a subsequent change merely from the new identity document. It should obtain the prior policy state from its cache or peers before accepting the change. If it cannot establish that history, it must treat the proposed recovery policy as unverified rather than assuming the primary credential can authorize it.
+
+Removing all registered recovery keys requires authorization by the existing quorum. Doing so disables recovery-key authorization; subsequent re-establishment would be a new primary-authorized initial policy and would no longer have the protection of the removed quorum. Users should therefore treat removing all recovery keys as relinquishing that protection.
+
+If two different recovery-policy changes are both validly signed by the same previous quorum but propose different successor policies, clients should treat the policy as contested rather than resolving the conflict by timestamp alone.
+
+### 6.3 Recovery Key Rotation
 
 If the primary credential is lost but a sufficient quorum of recovery keys was registered, those recovery keys may collectively authorize a rotation declaration in place of the old credential.
 
@@ -466,6 +558,7 @@ A recovery rotation has this form:
   "type": "key_rotation",
   "old_id": "<user identifier being retired>",
   "new_id": "<user identifier taking over>",
+  "recovery_policy": "sha256:<digest of the policy used>",
   "recovery_signatures": [
     {
       "recovery_key": "<nid1... encoded recovery public key>",
@@ -477,19 +570,22 @@ A recovery rotation has this form:
 }
 ```
 
+The `recovery_policy` field identifies the exact recovery policy whose keys and threshold authorize the rotation. Its digest is calculated using the recovery-policy hash procedure in Section 6.2.
+
 Clients verify a recovery declaration by:
 
-1. Determining the recovery keys and threshold authorized for `old_id`, using the identity document that the client treats as authoritative for that identity. Section 8.1 explains why this is not straightforward.
-2. Counting the **distinct** authorized recovery keys that have a valid signature among the `recovery_signatures`.
-3. Ignoring entries from keys that are not authorized or whose signatures do not verify. Since the array of recovery signatures is not itself covered by a signature, a relay could append entries. A key counts only once, however many times it is listed.
-4. Confirming that the number of distinct valid authorized signatures meets or exceeds the `recovery_threshold`, defaulting to `1` if that field is absent.
-5. Verifying `new_signature` against the new primary credential.
+1. Determining the previously accepted recovery policy for the logical identity being recovered.
+2. Confirming that the declaration's `recovery_policy` digest matches that policy.
+3. Counting the **distinct** authorized recovery keys that have a valid signature among the `recovery_signatures`.
+4. Ignoring entries from keys that are not authorized or whose signatures do not verify. Since the array of recovery signatures is not itself covered by any signature, a relay could append entries; a key counts only once, however many times it is listed.
+5. Confirming that the number of distinct valid authorized signatures meets or exceeds the policy's `recovery_threshold`.
+6. Verifying `new_signature` against the new primary credential.
 
-If all checks pass, the recovery rotation is valid and treated identically to a standard rotation for identity continuity.
+If all checks pass, the recovery rotation is valid and treated as an identity-continuity declaration. It also takes precedence over competing standard rotations from the same old credential, as specified in Section 6.1.
 
 A recovery rotation is not authorized by the old primary credential. Its authority comes from the recovery keys registered for that identity before the loss or compromise of the primary credential.
 
-### 6.3 Rotation Declaration Discovery
+### 6.4 Rotation Declaration Discovery
 
 A rotation declaration is published under the `/rotations/` path of the **new** identity's IPNS directory:
 
@@ -501,23 +597,93 @@ The filename should uniquely identify the declaration. A timestamp alone may not
 
 The declaration goes under the new identity because the new credential is the one party that can always publish there. After a recovery rotation, the old credential is assumed to be unavailable, so the old identity's directory may no longer be updated.
 
-A standard rotation may also be published under the old identity's `/rotations/` directory before the old credential is retired. This lets clients that still follow the old identity learn of the rotation directly.
+A standard rotation may also be published under the old identity's `/rotations/` directory before the old credential is retired. This lets clients that still follow the old identity learn of it directly.
 
-When a client accesses an identity document, it should lazily check the associated `/rotations/` directory for declarations naming that identity as `new_id`. A client that follows only the old identity, and finds no declaration there, may learn of a rotation through propagation instead: when it encounters the new identity (its content, its review records, or its public review index), it can read that identity's `/rotations/` directory and discover whom it succeeds.
+When a client encounters a new identity — for example, as the `reviewer` of a review record — it should lazily check that identity's `/rotations/` directory for declarations naming it as `new_id`. By following these declarations backward, the client can discover the identity's predecessor and reconstruct the chain.
+
+A client that has encountered only an old identity does not need to discover a successor preemptively. The successor becomes relevant when the client encounters content or a review attributed to that successor; at that point, it can follow the successor's history backward. A separate mechanism for pushing successor information to every client that knows only the predecessor is not required.
 
 Clients should cache and propagate valid rotation declarations alongside the associated identity documents so that identity continuity can be reconstructed by other peers.
 
-### 6.4 Identity Continuity in the Review Graph
+### 6.5 Identity Continuity and Review Supersedence
 
-A valid, unambiguous rotation chain establishes that its identifiers belong to one logical user. Clients should not treat the old and new credentials as independent users merely because their identifiers differ.
+A valid, unambiguous rotation chain establishes that its identifiers belong to one logical user. The earliest identifier in the unambiguous chain is the **canonical identity identifier** for that logical identity. A successor credential does not create a separate logical reviewer merely because its public key differs.
 
-The identifiers and signatures in existing review records remain unchanged. A review issued under an old credential is still verified using the rotation history and attributed to the same logical identity. A review issued under the new credential is likewise attributed to that identity.
+For example, if A rotates to B and B later rotates to C, A is the canonical identity identifier and C is the current credential.
 
-For purposes of resolving user entities and displaying relationships, clients should recognize the rotation chain as one identity. However, identity continuity does not by itself rewrite a review's identity tuple or its derived `review:` identifier.
+The original signed records remain unchanged. Their `reviewer` fields identify the credentials that actually signed them, and their signatures are always verified against those credentials. For graph computation and review identity, however, clients resolve each reviewer through the rotation chain to the canonical identity.
 
-This creates an unresolved interaction with review supersedence: `reviewer` is part of the review identity tuple, so a review issued under a new identifier may not have the same tuple as an otherwise corresponding review issued under an old identifier. The same issue affects editing or continuing a post originally created under the old credential.
+Thus, the following tuples are equivalent for a known rotation chain:
 
-Clients must not silently treat two records with different review identifiers as the same signed record. The exact rules for cross-credential review supersedence and continuity of post identifiers require further specification (see Section 8.4).
+```text
+(A, target_type, target, dimension)
+(B, target_type, target, dimension)
+(C, target_type, target, dimension)
+```
+
+A successor may issue an updated review using its own credential in the `reviewer` field while retaining the same target type, target, and dimension as a predecessor's review. For an existing post, it retains the original hash category as the dimension. Clients recognize this as a new version of the same logical review.
+
+**Credential precedence**
+
+When multiple records belong to the same logical review tuple but were signed by different credentials in one rotation chain, a record signed by a successor credential always takes precedence over a record signed by any of its predecessors, regardless of their timestamps.
+
+Within records signed by the same credential, the ordinary timestamp rules apply:
+
+- A strictly later timestamp supersedes an earlier timestamp.
+- Equal timestamps do not establish an ordering.
+- A client may retain whichever equal-timestamp record it encountered first; different clients may temporarily disagree until a later update establishes an unambiguous order.
+
+This means a retired predecessor credential cannot issue a backdated or future-dated update to override a record already issued by its successor.
+
+**Records for previously unreviewed targets**
+
+A successor cannot automatically invalidate every possible record the predecessor might issue. If the successor has never reviewed a particular target in a particular dimension, there may be no successor-issued record to supersede a newly discovered predecessor record.
+
+For a retired credential, clients should therefore apply the rotation timestamp as a practical cutoff:
+
+- A predecessor-signed record with a timestamp later than the accepted rotation timestamp must not be accepted as a new review.
+- A predecessor-signed record with a timestamp at or before the rotation timestamp may be accepted when no successor-issued version exists.
+- A successor-issued record always takes precedence over a predecessor-issued record for the same logical review tuple, regardless of timestamps.
+
+This cutoff cannot prove when a predecessor-signed record was actually created. A holder of the compromised old key can backdate a newly created record so that its timestamp appears to predate recovery. Without independent evidence of when a record existed — such as a previously observed copy or a trusted append-only publication history — clients cannot reliably distinguish such a forged backdated record from a legitimate older record that was simply discovered late.
+
+Clients should treat the timestamp cutoff as a practical rule, not a cryptographic guarantee that the old credential was unable to create records after recovery.
+
+**Selective tombstones**
+
+A recovering user may use the new credential to issue tombstones for predecessor-signed records that the user does not recognize as legitimate. The tombstone is an ordinary review record with:
+
+- The successor credential in `reviewer`.
+- The same target type, target, and dimension as the predecessor's record.
+- `value: null` and no body.
+
+Because the successor credential takes precedence, this tombstone prevents the predecessor from making that logical review active again, even if the predecessor later issues another record.
+
+A client may monitor for newly discovered predecessor-signed reviews and offer to tombstone records the user does not recognize or wish to retain. This can be particularly useful when the user's own client has a sufficiently complete record of the legitimate reviews made before recovery.
+
+This is a local defensive measure, not proof that every previously unknown predecessor record was created after recovery. A record might simply have been legitimate but undiscovered. The owner may choose whether to accept it, retain it, or issue a successor tombstone.
+
+Clients are not required to generate tombstones for every possible target and dimension. Exhaustively preempting hypothetical predecessor reviews would require an impractical number of records. Selective tombstoning only needs to address records that are actually discovered and that the owner wants to suppress.
+
+Automatic tombstone generation should be optional and subject to user-configurable limits, review, or confirmation. A compromised predecessor could otherwise generate many records in an attempt to force the recovering client's software to issue a corresponding number of tombstones and consume its resources.
+
+A tombstone does not destroy the old key or prevent it from producing cryptographically valid signatures. It establishes a successor-authorized state for a particular logical review tuple.
+
+### 6.6 Identity Continuity and Review Identifiers
+
+The stable identifier of a logical review must not change merely because its reviewer rotates credentials.
+
+The review identifier is therefore derived using the canonical identity identifier resolved from the rotation chain, rather than the raw credential identifier in the record's `reviewer` field. The exact derivation is specified in `reviews.md` §2.6.
+
+This allows replies, ratings, and tags targeting a review to remain attached to the same logical contribution after rotation.
+
+The signed record continues to carry the actual credential identifier in `reviewer`. A newer record signed by a successor can therefore be verified using the successor's key while resolving to the same logical review identifier.
+
+When a successor edits an existing post, it retains the original post's hash category as its dimension. The hash category is not recalculated using the successor's identity or the edited body. This preserves the post's identity and keeps existing replies and other references attached to it.
+
+A new post created by a successor receives a new hash category according to the ordinary post-creation procedure in `reviews.md` §2.2. It is a new logical contribution even though it belongs to the same logical user.
+
+If a rotation chain is contested, clients must not merge review histories across the contested fork unless and until the conflict is resolved. They may still recognize the shared predecessor and any unambiguous earlier history.
 
 ---
 
@@ -577,60 +743,36 @@ Each user's client may override the owner's preference categorically:
 
 This gives identity owners a meaningful way to express their preferred presentation while preserving each viewer's ultimate control over their own graph computation.
 
-Aggregation of linked identities does not change the underlying signed records or their original reviewer identifiers. It changes how the client interprets the corresponding user entities for graph computation. The exact treatment of multiple current reviews from different linked identities that collapse onto the same reviewer-target-dimension combination remains an open issue (see Section 8.5).
+**Supersedence when identities are aggregated**
+
+When a client chooses to aggregate a verified linked-identity cluster, it treats all identities in that cluster as one reviewer for purposes of selecting current reviews.
+
+For any given `(target_type, target, dimension)` tuple, the client considers the current records issued by all identities in the cluster and applies the ordinary timestamp supersedence rule across them:
+
+- A strictly later timestamp supersedes an earlier record, even when the records were signed by different linked identities.
+- If the newest record is a null-valued tombstone without a body, it suppresses the earlier contribution from the cluster.
+- If a record is superseded by a newer record from another linked identity, it no longer contributes a separate rating triangle to the aggregated identity's graph.
+- Equal timestamps do not establish an ordering; clients apply the same equal-timestamp handling described in `reviews.md` §2.3.
+
+The underlying records remain independently signed and are not rewritten or deleted. Their original reviewer identifiers and individual review identifiers remain available for provenance, attribution, and references to particular contributions. Aggregation changes which current review contributes for the combined reviewer, not the original record's authorship or signature.
+
+This is a reversible client-side interpretation. If a viewer later chooses to treat the identities separately, each identity's own current records can contribute independently again.
+
+This rule is distinct from key rotation. A rotation establishes that one credential succeeds another for the same logical identity, so successor credentials have unconditional precedence over predecessor credentials. Voluntary identity aggregation is optional and viewer-dependent; its member identities have no inherent predecessor-successor ordering, so their reviews are ordered by timestamp when the client treats them as one node.
 
 ---
 
 ## 8. Open Questions
 
-**8.1 Which identity document is authoritative for recovery keys?**
+**8.1 Recovery-policy history for clients without prior state.**
 
-A recovery rotation is authorized by the recovery keys registered for the old identity — but the identity document that registers them is itself signed by the primary credential. A compromised primary credential can therefore publish a new document naming recovery keys of the attacker's choosing and then use those keys to "recover" the identity to itself.
+A client that has previously seen an identity's recovery policy can verify subsequent changes against the previously accepted keys and threshold. A client encountering an identity for the first time may see only its latest identity document and may not have the prior policy needed to validate a recovery-policy change.
 
-"Use the most recent identity document" is not a safe answer, because the attacker can sign a new identity document after compromising the primary key.
+The current design requires such a client to obtain the previous accepted policy from a peer, its own cache, or another available history source. Until it can do so, it must not treat the proposed new recovery policy as verified.
 
-One possible direction is to make recovery-key changes effective for authorizing rotations only after a grace period (for instance, 14–30 days) from when clients first observe the change, with the previous set remaining authoritative during that interval. This could give a legitimate owner time to notice a fraudulent change and act with the original recovery keys.
+A future specification may define a more systematic way to publish and retrieve recovery-policy history, such as an immutable chain of policy records. This would make it easier for new clients to verify policy changes without relying on a peer to supply earlier identity-document versions.
 
-Other approaches could make changes to recovery keys require authorization from the existing recovery quorum, or establish a separately signed, append-only recovery-policy history. The right balance between initial setup, later flexibility, and resistance to primary-key compromise remains unresolved.
-
-**8.2 Competing rotations.**
-
-A compromised primary credential can issue a standard rotation to a key of the attacker's choosing, while the legitimate owner can answer with a recovery rotation. This can produce two valid declarations for the same `old_id`, naming different successors.
-
-Timestamps cannot reliably arbitrate: they are self-reported, and an attacker can backdate a declaration.
-
-One possible direction is for a recovery-authorized rotation to outrank a standard rotation, since recovery exists partly to handle compromise of the primary credential. Competing declarations of the same kind could remain contested until the user resolves them.
-
-Section 6.1 currently requires clients not to choose silently. The reference implementation may report such a fork as `contested` and leave the policy to the client.
-
-**8.3 Finding a successor from the old identity alone.**
-
-Because a recovery rotation cannot be written under the old identity's directory when the old credential is lost, a client that tracks only the old identity and never encounters the new one has no direct way to learn of the rotation. It depends on propagation from peers or on encountering the new identity elsewhere.
-
-One possible improvement would be for a new identity document to include a pointer to the identity it succeeds, allowing a client that encounters the new identity to confirm and cross-check the claim. Whether that is sufficient, or whether the old identity needs some additional discovery mechanism, remains open.
-
-**8.4 Review identity and post continuity across key rotation.**
-
-The review identity tuple includes the `reviewer` identifier, and a post's stable review identifier is derived from that tuple. When an identity rotates to a new credential, a new review issued under the new identifier may not share the tuple or identifier of an otherwise corresponding review issued under the old credential.
-
-This raises several related questions:
-
-- Should a new credential be able to update an existing review while retaining the old `reviewer` identifier?
-- Should clients treat records from different credentials in one verified rotation chain as competing versions of the same logical review when their targets and dimensions match?
-- How should a post created under the old credential retain its review identifier when edited after rotation?
-- How should clients avoid counting duplicate reviews from the same logical user as separate contributions?
-
-The identity specification establishes continuity of the user, but the precise cross-credential rules for review supersedence and post identity must be coordinated with `reviews.md`.
-
-**8.5 Aggregation of linked identities and overlapping reviews.**
-
-The `aggregate_linked` preference allows a client to treat a mutually linked identity cluster as one graph node. However, two identities in that cluster may have independently issued current reviews of the same target in the same dimension.
-
-The protocol must eventually define whether these remain separate contributions when the identities are aggregated, whether one supersedes another under some rule, or whether the client should retain separate reviewer provenance while aggregating only affinity relationships.
-
-This issue is distinct from key rotation: linked identities remain independent credentials, whereas rotated identifiers represent successive credentials for one identity.
-
-**8.6 Alternative identity signing profiles.**
+**8.2 Alternative identity signing profiles.**
 
 Alternative identity substrates can provide stable user identifiers and public verification keys, but their native signing formats are not necessarily designed to sign arbitrary Neusnet JSON objects directly.
 
