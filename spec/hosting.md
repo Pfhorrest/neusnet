@@ -81,12 +81,12 @@ For native Neusnet identities, the IPNS name is derived from the user's public k
 ```text
 ipns://<user's IPNS name>/
 ├── identity.json
-├── endorsements.json
+├── review-index.json
 └── rotations/
-    └── <timestamp>.json
+    └── <rotation-record>.json
 ```
 
-The identity document and public review index are retrieved from their respective paths under that directory. The existing `endorsements.json` filename is retained here to match the current identity-directory convention; the object it contains is a review publication index, not a collection of positive numerical endorsements. The naming can be revisited when `identity.md` is updated.
+The identity document and public review index are retrieved from their respective paths under that directory.
 
 IPNS is used for this mutable identity-directory pointer. It is not used as a stable identifier for individual Neusnet posts or review records. Those records have their own logical review identifiers and may additionally have content-addressed retrieval locations.
 
@@ -156,7 +156,7 @@ Clients should provide configurable pinning and retention policies. These polici
 
 **Review records** are graph evidence. A current public rating or tag may matter whether its value is positive, negative, zero, or null. Negative reviews can help push content below a visibility threshold; zero-valued reviews are active evidence; and records from reviewers with negative affinity can still contribute useful evidence through sign reversal. A client should not discard or refuse to relay a valid current public review merely because its value or the reviewer's affinity is negative.
 
-A reasonable default is to retain current public review records that contribute to the local graph, including current records with null values and no body. Such records may be necessary to prevent older signed versions from being resurrected. Historical superseded records need not be retained or exchanged by default, though clients may preserve them for auditing or recovery.
+A reasonable default is to retain current public review records that contribute to the local graph, together with current null-valued records that preserve the latest known state of a review. A null-valued record with no body does not create a rating triangle, but it may be necessary to prevent an older signed version from being resurrected. Historical superseded records need not be retained or exchanged by default, though clients may preserve them for auditing or recovery.
 
 When resources are limited, a client may prioritize which records to cache or pin and may provide only a partial view of the graph. It should not present such a view as complete. In particular, a client that discards current records or tombstones may later rediscover stale versions and must take care not to treat them as current merely because the superseding record has been forgotten locally.
 
@@ -186,7 +186,7 @@ A client can use the greatest distance weight among the currently known relevant
 
 A distance-weight threshold should not be treated as proof that a record is permanently useless. The graph is open-ended: newly discovered records may create new derivations, including shorter or otherwise more useful ones that depend on a record the client had previously considered unimportant. Clients should avoid irreversibly discarding records solely because no currently known derivation involving them meets the threshold.
 
-In particular, current null-valued records needed to prevent older versions from being resurrected should be preserved independently of this cutoff. A tombstone remains important for synchronization even when it contributes no rating triangle or currently useful derivation, and so cannot have any distance weight calculated for it.
+A tombstone does not create a rating triangle or support a derivation, so it has no distance weight of its own. When a client uses a distance-weight threshold to decide what to retain, a tombstone should normally inherit the retention priority of the review state it supersedes. If that prior state would have qualified for retention under the client's threshold, the tombstone should be retained in its place. If the prior state would not have qualified, the client may prune the tombstone along with the superseded state. This priority can be carried forward through a sequence of superseding tombstones.
 
 A client that uses a threshold to omit derivations from its local calculations is calculating with a restricted set of derivations. Such results are partial and should be treated accordingly. This matters especially because the aggregation formula's shared normalizer includes all represented distance layers, including layers whose direct distance weight is zero. Excluding derivations or entire layers can therefore affect an aggregate through normalization as well as by omitting their direct weighted contributions. The threshold does not authorize a client to silently redefine the aggregation formula.
 
@@ -307,15 +307,17 @@ A client can use two complementary approaches:
 
 All exchanged records retain their original signatures. A valid signature establishes that the record was signed by the identified reviewer, but does not establish that the record is the newest one or that a peer has supplied every relevant record.
 
-When a client discovers multiple records for the same review identity tuple, it must apply the timestamp and supersedence rules in `reviews.md` §2.3. It must not prefer a record merely because it was received more recently from a peer.
+When a client discovers multiple records for the same logical review tuple, it must apply the credential-precedence, recovery-revocation, and timestamp rules in `reviews.md` §2.3. In particular, records signed by predecessor and successor credentials may have different precedence even when their timestamps suggest the opposite ordering. Clients must not prefer a record merely because it was received more recently from a peer.
 
-The default exchange can focus on each review's newest known record, with older history available when requested or when a client has a particular reason to retain it. A client may cache historical records for auditing or recovery, but only the newest known record determines the current review.
+The default exchange can focus on each review's newest known record, with older history available when requested or when a client has a particular reason to retain it. A client may cache historical records for auditing or recovery, but only the newest eligible record determines the current review.
 
 Cached review distribution gives peers a way to provide useful local approximations of a broader graph. Clients should still treat aggregates as provisional: a cache may be incomplete or stale, and no peer can prove that it has supplied every relevant record or derivation.
 
 Clients may prioritize which peers to contact based on their own trust graphs. They should not, however, treat a review as useless or discard it merely because its value is negative or its reviewer has negative affinity. Negative contributions, zero-valued contributions, and records from negatively rated users can all play important roles in the inference and aggregation rules.
 
-Clients may also use local derivation-distance policies, as described in §3.4, when prioritizing the retrieval, caching, or exchange of records. Such policies depend on the client's own graph, settings, and interests; they do not establish a universal measure of a record's importance to other peers. Clients should preserve current records needed for supersedence and retraction even when those records do not currently support a derivation above a local threshold.
+Clients may also use local derivation-distance policies, as described in §3.4, when prioritizing the retrieval, caching, or exchange of records. Such policies depend on the client's own graph, settings, and interests; they do not establish a universal measure of a record's importance to other peers.
+
+A client may retain records needed for supersedence and retraction even when they do not currently support a derivation above its local threshold. If it applies its threshold to long-term retention, however, current tombstones should inherit the retention priority of the review state they supersede, as described in §3.4. A client may retain a tombstone provisionally when it does not yet know the predecessor state, but this does not create a blanket exemption from the retention policy.
 
 ### 6.3 Discovering Referenced Content
 
@@ -342,12 +344,12 @@ When a client encounters a Neusnet user identifier, it may lazily resolve that u
 For a native Neusnet identity, the user's IPNS name resolves to the directory containing:
 
 - `identity.json`
-- `endorsements.json` (the public review index)
+- `review-index.json` (the public review index)
 - `rotations/`
 
 The identity document provides the information needed to identify and present the user. The public review index provides an additional discovery path for records the publisher has chosen to make available.
 
-Identity-document discovery is not a prerequisite for accepting a review record. A client can validate and compute with a review using its `reviewer` identifier and signature even if the user's profile information has not yet been retrieved.
+Identity-document discovery is not a prerequisite for accepting a review record. A client can validate and compute with a review using its `reviewer` identifier and signature even if the user's profile information has not yet been retrieved. However, resolving accepted rotation history is necessary before a client can reliably compare records issued under predecessor and successor credentials.
 
 Clients should not automatically crawl every item associated with every known user. Discovery should be guided by user preferences, graph relationships, local resource limits, and the content the client is currently trying to retrieve.
 
@@ -361,7 +363,7 @@ A peer may be offline, join a room or topic after an event was published, or use
 
 Where a transport supports persistent event history, clients may use it to recover missed updates. Where it does not, clients can use notifications as prompts to request current records.
 
-Notifications do not determine review supersedence. The review protocol's record identity and timestamp rules remain authoritative.
+Notifications do not determine review supersedence. The review protocol's record identity, credential-precedence, and timestamp rules remain authoritative.
 
 ### 6.6 Public Review Index
 
@@ -412,13 +414,11 @@ A recipient that retrieves a record from an index must validate its signature an
 
 **`signature`** — string. Cryptographic signature over all other fields in JCS canonical form, using the publisher's identity-substrate signing algorithm (see `identity.md` §4).
 
-For native Neusnet identities, the index is discoverable under the user's IPNS directory. The current directory convention uses:
+For native Neusnet identities, the index is discoverable under the user's IPNS directory:
 
 ```text
-ipns://<user's IPNS name>/endorsements.json
+ipns://<user's IPNS name>/review-index.json
 ```
-
-The path is retained for continuity with the current identity document. The object at that path is a public review index, not an assertion that all listed records are positively endorsed.
 
 A pinning set is a natural default source for constructing a public review index: a client will often want to advertise the review records it has deliberately retained and is prepared to serve. But pinning and publishing are separate choices. A client may publish only a selected subset of its pinning set, include records it can serve without locally pinning them, or decline to publish an index altogether. The index should not automatically disclose every item in a local cache or every resource the user has privately accessed.
 
