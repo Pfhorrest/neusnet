@@ -312,22 +312,22 @@ Clients may display status alongside the user's display name in profile views, u
 
 **`recovery_keys`** — array of strings. Optional but strongly recommended. One or more `nid1`-encoded public keys of the user's registered recovery keypairs. Entries must be distinct and must be listed in lexicographic order by their encoded identifier. If the primary identity is also a native `nid1` identity, a recovery key must differ from the primary key. A single recovery key is the recommended default for most users.
 
-The array may be omitted when no recovery keys have been registered. Once a nonempty recovery-key set has been established, changes to that set require authorization by the previously established recovery quorum, as specified in §6.2.
+The array may be omitted when no recovery keys have been registered. Once a recovery-key set has been established, changes to that set require the authorization described in §6.2.
 
 **`recovery_threshold`** — integer. Optional. The minimum number of recovery-key signatures required to authorize a recovery rotation or a subsequent recovery-policy change (see Sections 6.2 and 6.3). Defaults to `1` if `recovery_keys` is present and this field is omitted.
 
 The threshold must be at least `1` and must not exceed the number of registered `recovery_keys`. Supplying a threshold when no recovery keys are registered is invalid.
 
-When no recovery keys are registered, both `recovery_keys` and `recovery_threshold` should be omitted. This represents an empty recovery policy.
+When no recovery keys are registered, both `recovery_keys` and `recovery_threshold` should be omitted. This represents an empty recovery policy, whose effective key set is empty and whose effective threshold is `0`.
 
-**`recovery_policy_previous_hash`** — string. Optional. The hash of the previously accepted recovery policy, included when an identity document changes an already established recovery policy. It is required whenever `recovery_policy_signatures` is present. It is calculated as specified in §6.2.
+**`recovery_policy_previous_hash`** — string. Optional. The hash of the previously accepted recovery policy, included when an identity document changes that policy. It is required whenever a previously published identity document established a policy state — including an empty policy — and the new document changes it. It is not required when the first identity document establishes the initial policy. It is calculated as specified in §6.2.
 
 **`recovery_policy_signatures`** — array. Optional. A list of signatures by the previously registered recovery keys authorizing a change to `recovery_keys` or `recovery_threshold`. Each entry has:
 
 - `recovery_key` — required `nid1` identifier of a recovery key in the previously accepted recovery policy.
 - `signature` — required signature by that key over the recovery-policy-change payload defined in §6.2.
 
-This field is required when an identity document changes an already established, nonempty recovery policy. It must be omitted when the recovery policy has not changed or when the first recovery policy is being established. The identity document's ordinary `signature` must also be valid; recovery-policy signatures do not replace the primary identity signature on the document.
+This field is required when an identity document changes a previously accepted, nonempty recovery policy. It must be omitted when the policy has not changed, when the first policy is being established, or when the previously accepted policy is empty. An empty previous policy has no recovery keys and an effective threshold of `0`, so it cannot provide recovery signatures; the current primary credential's ordinary identity-document signature authorizes the change from that state. The identity document's ordinary `signature` is always required.
 
 **`linked_ids`** — array. Optional. A list of other Neusnet identities the user voluntarily declares as also belonging to them. See Section 7.
 
@@ -351,7 +351,7 @@ The operator's own identity document may link to the proxy, but such acknowledge
 
 A newer identity document supersedes an older document for ordinary profile information when it has a strictly later timestamp. Documents with equal timestamps but different contents are conflicting versions; clients should not silently assume that one is authoritative.
 
-An identity document that changes an established recovery policy without valid authorization by the previous recovery quorum must not replace the previously accepted recovery policy. Clients may still use its other valid profile information, but must retain the previous recovery keys and threshold as authoritative. This prevents an attacker with only the primary credential from changing the keys that would be needed to recover the identity.
+An identity document that changes an established recovery policy without the required authorization must not replace the previously accepted recovery policy. Clients may still use its other valid profile information, but must retain the previous recovery policy as authoritative. The required authorization depends on the previous state: a nonempty policy requires its recovery quorum, while an empty policy has no recovery quorum and can be changed by the current primary credential's ordinary signature.
 
 ### 5.3 Identity Document Discovery and History
 
@@ -370,7 +370,7 @@ This produces the user's IPNS name — the `k51qzi5...`-style identifier seen in
 
 The IPNS name resolves to an IPFS [UnixFS](https://github.com/ipfs/specs/blob/main/UNIXFS.md) directory object. Per-user documents are published as named paths under this directory root:
 
-```text id="8ez4rx"
+```text
 ipns://<user's IPNS name>/
 ├── identity.json
 ├── identity-history/
@@ -385,13 +385,13 @@ ipns://<user's IPNS name>/
 
 The current identity document is retrieved at:
 
-```text id="6h6x1t"
+```text
 ipns://<user's IPNS name>/identity.json
 ```
 
 The optional public review index is retrieved at:
 
-```text id="w6sd0a"
+```text
 ipns://<user's IPNS name>/review-index.json
 ```
 
@@ -405,7 +405,7 @@ The directory is organized by the identifier in each document's `id` field. Each
 
 For example:
 
-```text id="x2fmx8"
+```text
 identity-history/
 └── nid1<predecessor-public-key>/
     ├── <sha256-of-document-1>.json
@@ -442,7 +442,7 @@ A key rotation declaration is a signed record that establishes continuity from o
 
 A standard rotation declaration has this form:
 
-```json id="8zxxwk"
+```json
 {
   "neusnet_version": 1,
   "type":            "key_rotation",
@@ -455,7 +455,7 @@ A standard rotation declaration has this form:
 }
 ```
 
-A valid standard rotation declaration must be signed by **both** the old credential and the new credential. This proves that the new credential's controller also controlled the old credential at the time of rotation.
+A valid standard rotation declaration must be signed by **both** the old credential and the new credential. This proves that the party issuing the declaration controls both credentials and is asserting continuity between them. It does not independently prove that the old credential has not been compromised: someone who controls a compromised old key can sign a standard rotation to a new key they also control. The recovery mechanism exists to allow a previously registered recovery quorum to supersede such a standard rotation.
 
 `old_id` and `new_id` must differ.
 
@@ -463,7 +463,7 @@ A valid standard rotation declaration must be signed by **both** the old credent
 
 Every signature on a rotation declaration — `old_signature`, `new_signature`, and each entry of `recovery_signatures` in a recovery rotation — is made over the JCS canonical form of the same fields:
 
-```json id="r13lcy"
+```json
 {
   "neusnet_version": 1,
   "type": "key_rotation",
@@ -518,23 +518,30 @@ A rotation declaration is itself content-addressable and should be propagated al
 
 ### 6.2 Recovery Policy Changes
 
-The `recovery_keys` and `recovery_threshold` fields in an identity document together define the identity's **recovery policy**. Once a nonempty recovery-key set has been established, later changes to either the key list or threshold require authorization by the previously established recovery quorum.
+The `recovery_keys` and `recovery_threshold` fields in an identity document together define the identity's **recovery policy**. When no recovery keys are registered, the effective policy is an empty key set with threshold `0`, represented by omitting both fields from the identity document.
 
-This prevents a compromised primary credential from replacing the recovery keys with keys controlled by the attacker and then using the replacement keys to authorize a fraudulent recovery.
+A change to an established recovery policy must be linked to the previously accepted policy state. The authority required to make that change depends on the previous policy:
+
+- A **nonempty previous policy** requires authorization by its recovery quorum. This applies even when the proposed new policy is empty.
+- An **empty previous policy** has no recovery keys and an effective threshold of `0`. It cannot provide recovery signatures, so a change from that state is authorized by the current primary credential's ordinary signature on the new identity document.
+
+This makes an empty recovery policy reversible. It also means that while the policy is empty, control of the primary credential is sufficient to establish a new recovery policy. A user who chooses to remove all recovery keys is choosing to disable recovery protection until they establish a new policy; they are not permanently preventing re-establishment.
 
 **Initial policy**
 
-The first recovery policy may be established by the current primary identity credential alone, through the ordinary signature on the identity document. If the user has not yet registered recovery keys, they may establish the initial set later while they still control the primary credential.
+The first identity document may establish a nonempty recovery policy using the ordinary signature of the primary identity credential alone. There is no previous recovery policy or recovery quorum at that point.
 
-This is an unavoidable bootstrap exception: before any recovery keys have been registered, there is no existing recovery quorum that can authorize their introduction. Users should therefore establish their initial recovery policy before there is reason to suspect that the primary credential has been compromised.
+If a previously published identity document has already established an empty policy, a later document may establish a nonempty policy using the primary credential's ordinary signature alone. Because a previous policy state exists, that update must include `recovery_policy_previous_hash` for the empty policy, but it must omit `recovery_policy_signatures`: an empty policy has no keys capable of signing.
 
-**Subsequent changes**
+Users should establish their initial recovery policy while they still control the primary credential. If the primary credential has already been compromised before recovery keys are registered, the attacker may be able to register keys of their own.
 
-When an identity document changes an already established recovery policy, it must include enough distinct, valid signatures from the *previous* recovery keys to meet the previous `recovery_threshold`.
+**Changes from a nonempty policy**
+
+When an identity document changes a previously accepted, nonempty recovery policy, it must include enough distinct, valid signatures from the *previous* recovery keys to meet the previous `recovery_threshold`.
 
 Each recovery-policy signature covers this payload:
 
-```json id="5m3xf3"
+```json
 {
   "neusnet_version": 1,
   "type": "recovery_policy_change",
@@ -550,7 +557,7 @@ The `identity` field identifies the logical identity whose recovery policy is ch
 
 `previous_policy_hash` is calculated as:
 
-```text id="mkmxna"
+```text
 SHA-256(
     UTF8("neusnet-recovery-policy-v1\0")
     || UTF8(JCS({
@@ -567,22 +574,22 @@ When no recovery keys are registered, the effective policy is an empty key set w
 
 The new `recovery_keys` and `recovery_threshold` fields in the signed payload are the proposed replacement policy. They must be normalized in the same way. The identity document must include the same `previous_policy_hash` in `recovery_policy_previous_hash`; the recovery signatures in `recovery_policy_signatures` authorize the proposed values in that document.
 
-The primary identity signature on the new identity document is still required. The recovery signatures authorize the policy change; they do not replace the identity document's ordinary signature.
+The primary identity signature on the new identity document is always required. The recovery signatures authorize a policy change from a nonempty previous policy; they do not replace the identity document's ordinary signature.
 
-A recovery-policy update must be authorized by the old policy, not the proposed new policy. This means:
+A recovery-policy update from a nonempty previous policy must be authorized by the old policy, not the proposed new policy. This means:
 
 - A key being removed from the recovery list must participate in authorizing its removal if it is part of the previous quorum.
 - A newly added key cannot authorize its own addition.
 - Changing the threshold requires the previous threshold to be satisfied.
 - The same previous policy cannot authorize two different replacement policies without clients recognizing the resulting conflict.
 
-A client must compare a proposed change with the last recovery policy it has accepted. If the policy is unchanged, no `recovery_policy_signatures` are required. If a previously established policy changes, the client verifies the signatures against the previous policy's keys and threshold. An invalid or missing quorum must not replace the previous accepted policy, even if the rest of the identity document has a valid primary signature.
+A client must compare a proposed change with the last recovery policy it has accepted. If the policy is unchanged, no `recovery_policy_previous_hash` or `recovery_policy_signatures` are required. If a previously accepted, nonempty policy changes, the client verifies the previous-policy hash and signatures against that policy's keys and threshold. If the previous policy is empty, the client verifies the previous-policy hash but requires no recovery signatures; the primary identity signature authorizes the new policy.
 
-A client that has not yet obtained the previously accepted policy cannot safely verify a subsequent change merely from the new identity document. It should retrieve the historical identity documents described in §5.3 and verify the sequence of policy changes. If it cannot establish that history, it must treat the proposed recovery policy as unverified rather than assuming the primary credential can authorize it.
+An invalid or missing quorum must not replace a previously accepted nonempty policy, even if the rest of the identity document has a valid primary signature. A client that has not yet obtained the previously accepted policy cannot safely verify a subsequent change merely from the new identity document. It should retrieve the historical identity documents described in §5.3 and verify the sequence of policy changes. If it cannot establish that history, it must treat the proposed recovery policy as unverified rather than assuming the primary credential can authorize a change from a nonempty policy.
 
-Removing all registered recovery keys requires authorization by the existing quorum. Doing so permanently disables recovery-key authorization for that identity: once the policy has been changed to an empty set, no recovery quorum remains to authorize a later re-establishment. A primary credential alone must not be allowed to treat that later re-establishment as a new initial policy. Users should therefore treat removal of all recovery keys as permanently relinquishing recovery protection through this mechanism.
+Removing all registered recovery keys requires authorization by the existing quorum. Doing so leaves the identity with an empty recovery policy. If the user later wishes to register recovery keys again, the current primary credential can authorize that change, with `recovery_policy_previous_hash` linking it to the previously accepted empty policy. This is a deliberate consequence of making the empty state reversible: a compromised primary credential can re-establish a recovery policy while the policy is empty.
 
-If two different recovery-policy changes are both validly signed by the same previous quorum but propose different successor policies, clients should treat the policy as contested rather than resolving the conflict by timestamp alone.
+If two different recovery-policy changes are both validly authorized from the same previous policy state but propose different successor policies, clients should treat the policy as contested rather than resolving the conflict by timestamp alone. For a nonempty previous policy, authorization means a valid previous recovery quorum; for an empty previous policy, it means a valid signature from the current primary credential. The same rule applies when two competing changes originate from an empty state: clients must not silently choose between them by timestamp.
 
 ### 6.3 Recovery Key Rotation
 
@@ -590,7 +597,7 @@ If the primary credential is lost but a sufficient quorum of recovery keys was r
 
 A recovery rotation has this form:
 
-```json id="72frnp"
+```json
 {
   "neusnet_version": 1,
   "type": "key_rotation",
@@ -610,6 +617,8 @@ A recovery rotation has this form:
 
 The `recovery_policy` field identifies the exact recovery policy whose keys and threshold authorize the rotation. Its digest is calculated using the recovery-policy hash procedure in §6.2.
 
+An empty recovery policy cannot authorize a recovery rotation. The policy must contain a nonempty recovery-key set and a threshold of at least `1`.
+
 Clients verify a recovery declaration by:
 
 1. Determining the previously accepted recovery policy for the logical identity being recovered, using the historical identity documents and policy-change authorizations available under §5.3.
@@ -627,7 +636,7 @@ A recovery rotation is not authorized by the old primary credential. Its authori
 
 A rotation declaration is published under the `/rotations/` path of the **new** identity's IPNS directory:
 
-```text id="7xv7ci"
+```text
 ipns://<new identity's IPNS name>/rotations/<rotation-record>.json
 ```
 
@@ -702,6 +711,16 @@ The successor's reissued records take precedence over any copies signed by prede
 
 There is no need to generate tombstones for every possible target and dimension to preempt hypothetical future reviews from the compromised credential. The credential revocation rule already prevents those records from contributing. Ordinary tombstones remain available for withdrawing reviews, but they are not a special recovery requirement.
 
+**Late-arriving records from retired credentials**
+
+A client may encounter a cryptographically valid review signed by a predecessor credential after accepting a recovery rotation, even though the recovering client did not previously know that review. Such a record may be a legitimate old contribution that arrived late, or it may have been issued by someone controlling the compromised credential. Its signature proves which credential signed it, but its timestamp cannot reliably distinguish those possibilities.
+
+A client must not accept such a record as an active review from the recovered identity. It may preserve the record as historical material for inspection or auditing.
+
+To avoid silently overlooking potentially legitimate contributions, a client may optionally notify the user when it newly encounters a predecessor-signed review for which no corresponding successor-signed version is known. The notification should describe it as an unseen historical review from a retired credential, not as proof of an attack or compromise. The user may inspect the record and choose whether to reissue its contents under the current credential. Only a new record signed by the successor becomes eligible to contribute to the active review history.
+
+A client should not repeatedly notify for the same record, and should not notify about predecessor-signed versions already represented by a current successor-signed version. Clients may batch these notices and should provide a way to mute or disable them.
+
 **Reviews targeting the recovered user**
 
 Revoking predecessor credentials in the reviewer role does not revoke their use as identifiers of the user in the target role.
@@ -714,7 +733,7 @@ A client may optionally offer to reissue its own reviews targeting the old ident
 
 **Limitations of recovery history**
 
-The archive and review migration process preserve the history known to the recovering client, not necessarily every review ever issued under the identity. Other peers may have records that the recovering client never received. After recovery, records signed by predecessor credentials are no longer accepted as active reviews, so such undiscovered records are excluded.
+The archive and review migration process preserve the history known to the recovering client, not necessarily every review ever issued under the identity. Other peers may have records that the recovering client never received. After recovery, records signed by predecessor credentials are no longer accepted as active reviews, so such undiscovered records are excluded unless the user independently chooses to reissue them under the current credential after inspecting them.
 
 This limitation is preferable to accepting arbitrary new contributions from a compromised credential. Peers can still retain old signed records for auditing or historical reference, but they do not contribute to the recovered identity's active reviewer history.
 
@@ -742,7 +761,7 @@ A user who maintains multiple Neusnet identities may voluntarily declare them as
 
 An identity-link record has this form:
 
-```json id="5syk9s"
+```json
 {
   "linked_id": "<user identifier of the other identity>",
   "timestamp": 0,
@@ -819,9 +838,9 @@ This rule is distinct from key rotation. A rotation establishes that one credent
 
 A client that has previously seen an identity's recovery policy can verify subsequent changes against the previously accepted keys and threshold. A client encountering an identity for the first time can retrieve the historical identity documents published in `identity-history/` and verify the available sequence of policy changes.
 
-The archive makes the relevant evidence available, but does not cryptographically prove that the archive is complete. A compromised primary credential may have created additional signed identity documents, and a publisher may omit documents it does not retain. The recovery-quorum signatures protect changes to an already established policy, but an entirely new client cannot always distinguish a genuine initial policy from a fabricated initial policy signed by a compromised credential if it has no independent pre-compromise evidence.
+The archive makes the relevant evidence available, but does not cryptographically prove that the archive is complete or that its contents form one globally consistent history. A publisher could omit documents or show different histories to clients that have not compared what they received. An append-only commitment, such as a hash chain or Merkle-tree log, could let a client that retained an earlier checkpoint verify that a later history extends it without changing the earlier entries. Such a commitment would not by itself prove that the first checkpoint was genuine, establish that nothing was omitted before that checkpoint, or prevent a publisher from showing incompatible histories to clients that never compare checkpoints. Detecting such forks would require clients to retain and exchange checkpoints or rely on independent witnesses.
 
-A future specification may define stronger mechanisms for establishing historical completeness, such as independent publication witnesses or an append-only identity-history commitment. The current archive convention is a practical availability and verification mechanism, not a complete solution to decentralized timestamping or historical authenticity.
+The current archive convention is therefore a practical availability and verification mechanism, not a complete solution to historical completeness or authenticity. A stronger append-only commitment is deferred until there is a demonstrated need for the additional protocol state and checkpoint-sharing mechanisms.
 
 **8.2 Alternative identity signing profiles.**
 
