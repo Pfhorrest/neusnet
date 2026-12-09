@@ -50,6 +50,20 @@ A client should distinguish media embedded within a post from media that is the 
 
 ---
 
+## Identity Recovery and Late-Arriving Reviews
+
+A client that accepts a recovery-authorized key rotation must stop treating reviews signed by the recovered identity's predecessor credentials as active reviews. The old signatures may still be cryptographically valid, but those credentials no longer have authority to issue current reviews for the recovered identity. Clients should preserve the distinction between an authenticated historical record and an active contribution.
+
+A recovering client may later encounter predecessor-signed reviews it did not previously know about. Such records may be legitimate earlier contributions that arrived late, or they may have been issued by someone controlling the compromised credential. Their timestamps cannot reliably distinguish those possibilities.
+
+A client may offer an optional notification or review queue for newly encountered predecessor-signed records when no corresponding successor-signed version is known. The interface should identify these as unseen historical records from a retired credential, not present them as confirmed attacks or automatically include them in the recovered identity's graph.
+
+The user should be able to inspect a record and decide whether to reissue it under the current credential. A reissued record should follow the migration rules in `identity.md` §6.5: preserve the original review content and timestamp, retain the original post hash category where applicable, and sign the new record with the successor credential. The reissued record, rather than the predecessor-signed original, is what becomes eligible to contribute to the active review history.
+
+Clients should not repeatedly notify about the same record, and should avoid notifying about predecessor-signed versions already represented by a current successor-signed version. Notifications may be batched, muted, or disabled. The user should retain control over whether to inspect or reissue these records; clients should not automatically turn newly discovered predecessor-signed records into active successor-signed reviews.
+
+---
+
 ## Composing Posts: New, Reply, and Forward
 
 Clients should offer clear composition actions for the three common kinds of content-targeted post.
