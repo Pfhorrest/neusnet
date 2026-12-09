@@ -148,7 +148,7 @@ A review record is a signed data structure representing one user's current or hi
 
 **`type`** — string. Must be `"review"`.
 
-**`reviewer`** — the user identifier of the person issuing the review. The reviewer is both the author of the contribution and the identity cryptographically endorsing it.
+**`reviewer`** — the user identifier of the credential that signed and issued the review. The original identifier must remain in the signed record so that its signature can be verified against the actual signing credential. It is not necessarily the canonical identifier of the logical user after key rotation; clients resolve that relationship as described in §2.3 and `identity.md` §6.5.
 
 **`target`** — the identifier of the entity being reviewed. Its interpretation depends on `target_type`.
 
@@ -188,13 +188,15 @@ The field must be omitted when `body` is absent. If `body_format` is omitted, th
 
 A client that does not support a particular body format must not interpret it as another format or execute it as active content. It may preserve and forward a signed record with an unsupported body format without rendering that body.
 
-**`timestamp`** — integer. Unix timestamp (seconds since epoch) at which this particular record was issued. Used to determine which record is current for a given reviewer-target-dimension tuple. It is not used as a recency weight in aggregation.
+**`timestamp`** — integer. Unix timestamp (seconds since epoch) at which this particular record was issued. Used to determine which record is current for a given logical review tuple when credential precedence does not decide the result. It is not used as a recency weight in aggregation.
 
 **`public`** — boolean. If `false`, the record is private and is not transmitted to peers. It still affects the issuing user's local graph and aggregates. If `true`, the record is eligible for distribution to peers.
 
 **`signature`** — a cryptographic signature over all other fields, using the user's private key. The exact signature scheme is specified in `identity.md`.
 
-The tuple `(reviewer, target_type, target, dimension)` identifies the logical review being updated. A user may have only one current review for a given tuple, although historical superseded records may be retained.
+The raw tuple `(reviewer, target_type, target, dimension)` identifies the review as issued by a particular signing credential. For purposes of logical review identity and supersedence, clients resolve the reviewer and, when `target_type` is `"user"`, the target through any accepted unambiguous rotation history as described in §2.3. The resulting canonical tuple is used to compare records issued under predecessor and successor credentials.
+
+A user may have only one current review for a given logical tuple, although historical superseded records may be retained. Voluntary aggregation of separately linked identities is a distinct, viewer-controlled operation described in `identity.md` §7.1; it does not alter the records' signatures or stable review identifiers.
 
 A review record may be:
 
@@ -241,6 +243,7 @@ SHA-256(
          "target": <target>,
          "timestamp": <initial timestamp>,
          "body": <initial body>
+         [, "body_format": <initial body format>]
        }))
 )
 ```
@@ -259,7 +262,7 @@ The reviewer and target are included in the digest even though they are also par
 
 The initial timestamp is used as a creation nonce. Two identical posts by the same reviewer on the same target, with the same body format, created in the same second produce the same hash category and therefore the same logical review. They are treated as the same contribution rather than separate posts. This is intentional: such contributions are presumed to be duplicates.
 
-The hash category is calculated only when the post is first created. It is **not recalculated when the post is edited**. Every subsequent record updating that same post must retain the original hash category, even when the current body text, body format, or timestamp differs from the initial values.
+The hash category is calculated only when the post is first created. It is **not recalculated when the post is edited**. Every subsequent record updating that same post must retain the original hash category, even when the current body text, body format, or timestamp differs from the initial values. When an identity successor migrates or continues an existing post, it must likewise retain the original hash category rather than derive a new one from the successor's identifier.
 
 The reserved prefix `#` cannot occur in a valid ordinary category identifier under the category normalization rules in Section 6. Clients can therefore recognize hash categories without confusing them with ordinary categories.
 
@@ -287,22 +290,36 @@ A rating or tag can also target a post's review identifier. Such a rating or tag
 
 The logical identity of a review is the tuple:
 
-`(reviewer, target_type, target, dimension)`
+`(canonical_reviewer, target_type, canonical_target, dimension)`
 
-A new record with the same tuple supersedes the previous record for that review.
+Here, `canonical_reviewer` is the earliest identifier in the reviewer's accepted, unambiguous rotation chain, or the literal `reviewer` identifier when no such rotation applies. `canonical_target` is the earliest identifier in the target's accepted, unambiguous rotation chain when `target_type` is `"user"`; for other target types, it is the literal `target` value. This resolution follows `identity.md` §6.5.
 
-This applies equally to ratings, tags, and posts.
+The signed record itself is never rewritten. Its `reviewer` field remains the identifier of the credential that actually signed it, and its `target` field remains the identifier originally included by its reviewer. Canonicalization is a client-side interpretation based on verified identity history.
 
-For example:
+A new record with the same logical tuple supersedes the previous record for that review. This applies equally to ratings, tags, and posts.
 
-- A user may edit a rating by issuing a newer record with the same tuple and a different `value`.
-- A user may edit the body accompanying a rating or tag by issuing a newer record with the same tuple and a different `body`.
-- A user may change the format of the body accompanying a rating or tag by issuing a newer record with the same tuple and a different `body_format`.
-- A user may edit a post by issuing a newer record with the same tuple, retaining its hash category while changing its `body` or `body_format`.
-- A user may withdraw a numerical value by issuing a newer record with `value: null` and the same tuple, optionally retaining its body.
-- A user may withdraw the entire current contribution by issuing a newer record with `value: null`, omitting its body, and retaining the same tuple.
+**Credential precedence**
 
-The comparison is based on `timestamp`:
+When records for the same logical tuple were signed by different credentials in an accepted rotation chain, credential precedence is applied before timestamp comparison:
+
+- A record signed by a later successor credential takes precedence over a record signed by any of its predecessors, regardless of their timestamps.
+- If the latest credential in the chain has not issued a version of a particular review, the latest known record from an eligible predecessor may remain current after an ordinary standard rotation.
+- Through a longer chain, records from the latest credential that has issued a version take precedence over records from earlier credentials.
+- Within records signed by the same credential, the ordinary timestamp rules apply.
+
+This allows a successor to take over the same logical review without changing its identity. A successor's migrated record can preserve the original review timestamp and still take precedence over the predecessor's record because credential succession, not timestamp, establishes that precedence.
+
+**Recovery revocation**
+
+A recovery-authorized rotation has a stronger consequence than a standard rotation. Once a client accepts a recovery rotation, all predecessor credentials in that recovered identity's rotation chain are revoked for the reviewer role, as specified in `identity.md` §6.5.
+
+A review signed by one of those revoked credentials must not be accepted as a current review by the recovered identity, regardless of its timestamp or whether a successor-signed version is known. Such a record may be retained as historical material, but it does not create an active review or rating triangle. A client may optionally surface newly encountered predecessor-signed records for user inspection and possible reissue, as described in `identity.md` §6.5 and `client-recommendations.md`.
+
+This restriction applies to the reviewer role only. A predecessor identifier used as a `target` with `target_type: "user"` is resolved to the canonical logical user and remains a valid target.
+
+**Timestamp precedence within one credential**
+
+When two records with the same logical tuple are signed by the same eligible credential, comparison is based on `timestamp`:
 
 - A strictly later timestamp supersedes an earlier timestamp.
 - Equal timestamps do not establish an ordering.
@@ -312,9 +329,9 @@ Records are taken whole. A newer record replaces the previous record entirely; f
 
 For an initial post record, the timestamp is also the creation time used to generate its hash category. Subsequent records retain the same dimension but use a new timestamp. There is no separate stored creation timestamp.
 
-There are therefore three relevant states for a given tuple:
+There are therefore three relevant states for a given logical tuple:
 
-1. **No record:** the reviewer has not issued a review for this tuple.
+1. **No record:** no eligible record is known for this tuple.
 2. **Active review:** the current record contains a numerical value, a body, or both. An active post must have a nonempty body.
 3. **No active contribution:** the current record has `value: null` and no body.
 
@@ -322,7 +339,9 @@ A null-valued record with a body is an active review, even though it supplies no
 
 A null-valued record without a body supplies no active rating, tag, or post, but is retained as the newest known state so that older content is not inadvertently resurrected.
 
-Historical superseded records may be retained for auditing or recovery, but only the newest known record determines the current review. The normative default is to share and request only the newest known record for each tuple.
+Historical superseded records may be retained for auditing or recovery, but only the newest eligible record determines the current review. The normative default is to share and request only the newest known record for each logical tuple.
+
+A client may additionally aggregate voluntarily linked identities for local graph computation and current-review selection, according to its settings and `identity.md` §7.1. This is a separate viewer-controlled grouping, not a key rotation. It does not change the canonical identifiers used to derive review IDs, rewrite records, or merge their signatures.
 
 Only current reviews with a non-null numeric value form rating triangles for inference and aggregation. A null-valued record does not form a triangle, whether or not it retains a body.
 
@@ -383,7 +402,7 @@ A `target_hash` applies only to the review's target. It does not automatically i
 
 A review can itself be the target of another review. This allows ratings, tags, posts, replies, and further discussion to form a directed graph of reviews.
 
-Every logical review has a deterministic identifier derived from its identity tuple:
+Every logical review has a deterministic identifier derived from its logical identity tuple:
 
 ```text
 review:<lowercase-hex-digest>
@@ -395,28 +414,30 @@ The digest is generated as:
 SHA-256(
     UTF8("neusnet-review-id-v1\0")
     || UTF8(JCS({
-         "reviewer": <reviewer>,
+         "reviewer": <canonical reviewer identifier>,
          "target_type": <target_type>,
-         "target": <target>,
+         "target": <canonical target identifier, when target_type is "user"; otherwise literal target>,
          "dimension": <dimension>
        }))
 )
 ```
 
-`JCS` is the JSON Canonicalization Scheme specified by [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785). The object contains exactly the four identity fields shown. The `target_hash`, `value`, `body`, `body_format`, `timestamp`, `public`, and `signature` fields are not included.
+`JCS` is the JSON Canonicalization Scheme specified by [RFC 8785](https://www.rfc-editor.org/rfc/rfc8785). The object contains exactly the four logical identity fields shown. For identities without an accepted rotation, the canonical reviewer and target are simply the literal identifiers in the signed record. The `target_hash`, `value`, `body`, `body_format`, `timestamp`, `public`, and `signature` fields are not included.
 
-The target type of a review referencing another review is `"content"`, and its `target` is the target review's derived identifier. A review is content, not a separate target entity type.
+The canonical reviewer identifier is resolved through the accepted rotation chain, and the target is canonicalized in the same way only when `target_type` is `"user"`. Content and category target identifiers are not rewritten through user-identity rotation.
 
-Because the review identifier depends on the logical identity tuple rather than the contents of a particular record, it remains unchanged when a review is edited or superseded. Replies and ratings of that review therefore remain attached to the same logical contribution even as its current value, body, or body format changes.
+The review identifier is therefore stable when a review is edited or superseded, when its reviewer rotates credentials, or when a review targets a predecessor rather than successor identity. Replies and ratings of that review remain attached to the same logical contribution.
+
+Voluntary linked identities are not canonicalized for this purpose. A viewer's choice to aggregate separately linked identities is a local graph interpretation and does not merge their review identifiers.
 
 For example, if Alice creates a post targeting a webpage, its identifier is derived from:
 
-- Alice's user identifier.
+- Alice's canonical user identifier.
 - Target type `"content"`.
 - The webpage's identifier.
 - The hash category generated for the post.
 
-Bob can then issue a review with target type `"content"` and that derived identifier as its target. If Alice later edits her post, Bob's review still points to the same logical contribution.
+Bob can then issue a review with target type `"content"` and that derived identifier as its target. If Alice later edits her post or rotates to a successor credential, Bob's review still points to the same logical contribution.
 
 An original opening post is similarly addressable. It uses the root target, represented by `target_type: "content"` and `target: ""`, and its hash category. Other users can reply to its derived review identifier.
 
@@ -1278,9 +1299,7 @@ The review protocol defines the individual signed review record as its wire-form
 
 Transport implementations may batch multiple review records into a message or response for efficiency. Such batching is a transport-level choice and does not change the identity, provenance, visibility, or validation requirements of the individual records.
 
-Every record retains its original `reviewer` and signature so that recipients can verify its authenticity. A recipient determines the current record for each `(reviewer, target_type, target, dimension)` tuple according to §2.3.
-
-The review identifier derived from that tuple (Section 2.6) is used when a review itself is referenced as a target.
+Every record retains its original `reviewer` and signature so that recipients can verify its authenticity. A recipient determines the current record for each logical review tuple according to §2.3, resolving accepted identity rotations before comparing records signed by different credentials. The review identifier derived from that tuple (Section 2.6) is used when a review itself is referenced as a target.
 
 No batch or transport representation may contain a record with `public: false`. Private reviews and derived information that depends on them must never be transmitted.
 
