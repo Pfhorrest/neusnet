@@ -1,10 +1,10 @@
 # Neusnet
 
-*A proposed decentralized network for evaluating, organizing, and discussing anything.*
+*A decentralized mechanism for user-sovereign evaluation, organization, and discussion.*
 
 The name combines "new" with "Usenet" and is pronounced "news net" — evoking both the platform that inspired it and what it aspires to become.
 
-> **Project status:** An early, test-driven TypeScript reference implementation of core protocol primitives lives in [`core/`](core/), alongside detailed specifications in [`spec/`](spec/). The specifications have undergone a substantial redesign toward a unified review protocol, which the existing implementation does not yet reflect. The project does not yet include a complete client or a functioning interoperable network; the core is not production-ready. See [`core/PROGRESS.md`](core/PROGRESS.md) for the implementation's current status.
+> **Project status:** The project does not yet include a complete client or a functioning interoperable network. The core is not production-ready: an early, test-driven TypeScript reference implementation of core protocol primitives lives in [`core/`](core/), but the specifications detailed in [`spec/`](spec/) have undergone a substantial redesignthat the existing implementation does not yet reflect. See [`DEVELOPMENT-ROADMAP.md`](DEVELOPMENT-ROADMAP.md) for next steps.
 
 ---
 
