@@ -103,7 +103,7 @@ This makes Neusnet useful even when the content itself is distributed across pla
 
 Over time, users may want to publish original contributions directly to the network. They can do so without needing a separate publishing protocol: a post targeting the root target is already an original post, and replies to it are ordinary posts targeting its review identifier.
 
-The result is a potential path from a decentralized rating, tagging, and commenting layer to a standalone discussion platform — without requiring that transition for adoption to begin.
+The result is a potential path from a decentralized rating, tagging, and commenting layer to a standalone discussion platform — without requiring that transition for adoption to begin. It evokes the origins of platforms like [Reddit](https://www.reddit.com) as link aggregators with comment sections before their evolution into standalone discussion platforms in their own right.
 
 It also creates a natural incentive for existing platforms and clients to integrate. They can gain portable ratings, organization, personal curation, and cross-platform discussion without having to replace their own hosting or social features.
 
