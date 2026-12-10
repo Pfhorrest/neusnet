@@ -4,7 +4,7 @@
 
 The name combines "new" with "Usenet" and is pronounced "news net" — evoking both the platform that inspired it and what it aspires to become.
 
-> **Project status:** The project does not yet include a complete client or a functioning interoperable network. The core is not production-ready: an early, test-driven TypeScript reference implementation of core protocol primitives lives in [`core/`](core/), but the specifications detailed in [`spec/`](spec/) have undergone a substantial redesignthat the existing implementation does not yet reflect. See [`DEVELOPMENT-ROADMAP.md`](DEVELOPMENT-ROADMAP.md) for next steps.
+> **Project status:** The project does not yet include a complete client or a functioning interoperable network. The core is not production-ready: an early, test-driven TypeScript reference implementation of core protocol primitives lives in [`core/`](core/), but the specifications detailed in [`spec/`](spec/) have undergone a substantial redesign that the existing implementation does not yet reflect. See [`DEVELOPMENT-ROADMAP.md`](DEVELOPMENT-ROADMAP.md) for next steps.
 
 ---
 
