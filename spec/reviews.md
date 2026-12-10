@@ -116,6 +116,8 @@ The graph is category-relative: the same entities may be related differently in 
 
 The root category participates in the same graph and inference rules. For example, a user may rate another user in the root category to express a general relationship, rate a post in the root category to express a general evaluation, or rate a category in the root category to express a general preference about that category.
 
+To provide a useful starting graph even for users who have not yet issued any reviews, each client also constructs a **virtual root reviewer**, as specified in §3.5. This is a synthetic graph participant that supplies positive baseline relationships to known users in every known dimension. The local user has a corresponding virtual positive relationship to the root reviewer. These synthetic premises participate in the ordinary inference and aggregation process, but are not signed review records or a network identity.
+
 The root target is also an ordinary content target for rating purposes. Ratings of it do not receive any special inheritance or propagation beyond what follows from the four ordinary inference rules.
 
 ---
@@ -356,6 +358,8 @@ A user's private numerical reviews may affect inferred relationships, derivation
 Private post bodies and their embedded resource references must likewise not be transmitted, including through cached review collections, indexes, or discussion feeds. Clients should also avoid retrieving embedded private media in ways that disclose private content or activity to third parties without the user's knowledge.
 
 Peers exchange original signed review records, not computed aggregates or inferred relationships. Each peer computes its own graph and derived results from the records it has received.
+
+The virtual root reviewer and its synthetic rating triangles are also local graph inputs, not shared records. Clients generate them from their own currently known users, dimensions, and local user; they do not transmit them to peers.
 
 Changing a previously public review to private does not recall copies that other peers have already received. If the newest record is private, the issuing client must not distribute it, and must not continue distributing an older public record for the same tuple.
 
@@ -750,6 +754,102 @@ A user may explicitly rate their own post or any other review, and clients may f
 
 A post with a null value does not create an automatic graph relationship merely because it has a reviewer, target, and body. Its content can be rated by other users through separate reviews.
 
+### 3.5 Virtual Root Reviewer
+
+Each client constructs a **virtual root reviewer**, represented here by `Ω`, to provide a shared, unpersonalized starting point for its local trust graph.
+
+`Ω` is a virtual user node used only during local graph computation. It is not a real Neusnet user identity, has no signing key or identity document, and cannot issue signed review records. It is not registered, published, or discoverable as a network participant. The symbol `Ω` is notation for this synthetic graph node, not a user identifier.
+
+The virtual root reviewer is distinct from the root target and root category. It supplies a baseline for the reviewer relationships through which ratings and category associations propagate.
+
+#### Synthetic baseline triangles
+
+For every known real user `u` and every known category dimension `d`, the client supplies the following synthetic rating triangle:
+
+```text
+R(Ω, u, d; +1)
+```
+
+The set of known real users includes the local user's own logical identity. Accepted credential rotations are resolved so that predecessor and successor credentials belonging to one logical user do not create separate baseline users. The set includes other user identities the client currently knows through accepted identity information or valid review records.
+
+For the local user's own logical identity `l`, the client also supplies one synthetic triangle in every known dimension:
+
+```text
+R(l, Ω, d; +1)
+```
+
+This second set of triangles is specific to the local user. A client does not generate corresponding synthetic reviews of `Ω` by every other known user. Another user's client independently generates that other user's own local connection to `Ω`.
+
+A **known dimension** is any valid category identifier currently known to the client and usable in the dimension role. This includes the root category, ordinary categories, and hash categories. The root category is included even when the client has not yet discovered any ordinary categories.
+
+These synthetic triangles are generated from the client's current local knowledge. They are not persisted as review records, included in review identifiers, subjected to review-record supersedence, or represented in the JSON wire format. They have no signature, timestamp, or public/private flag.
+
+A client may materialize these triangles in its local graph or generate them lazily when needed. The resulting graph must be equivalent either way.
+
+#### Participation in inference
+
+Synthetic baseline triangles are valid input premises for all four inference rules in §3.2. They participate without special restrictions or exceptions:
+
+- They can produce user affinities through Rule 1.
+- They can produce category affinities through Rule 2.
+- They can carry ratings through users by Rule 3.
+- They can carry ratings through categories by Rule 4.
+
+Every inference involving a synthetic triangle follows the same strength multiplication, derivation, distance, and aggregation rules as an inference involving ordinary review records. A synthetic triangle used as a leaf premise has strength `+1` and distance `0`. It is not itself an inferred triangle, and it does not count as a signed review record.
+
+For example, a local user `Alice` initially has:
+
+```text
+R(Alice, Ω, cats; +1)
+R(Ω, Bob, cats; +1)
+```
+
+Rule 3 derives:
+
+```text
+R(Alice, Bob, cats; +1)
+```
+
+Bob's actual reviews in `cats` can then propagate to Alice through that relationship. The same arrangement in the root category gives Alice access to Bob's general evaluations, while the arrangement in an ordinary category gives her access to Bob's category-specific tags and ratings.
+
+The root reviewer itself is also affected by ordinary inference. For example, suppose Alice reviews Bob positively in `cats`:
+
+```text
+R(Alice, Bob, cats; +0.8)
+R(Ω, Bob, cats; +1)
+```
+
+Rule 1 derives:
+
+```text
+R(Alice, Ω, cats; +0.8)
+R(Ω, Alice, cats; +0.8)
+```
+
+The root reviewer's aggregate relationship with Alice can therefore incorporate Alice's expressed opinions of other users, in addition to the synthetic positive baseline that the root reviewer has for Alice. Positive and negative opinions about users can reinforce, attenuate, or reverse the baseline through the ordinary graph.
+
+Likewise, because the root reviewer has a synthetic positive rating of each known user in every known dimension, Rule 2 produces positive baseline derivations between pairs of dimensions. For a pair of distinct dimensions `d1` and `d2`, each known user supplies a separate derivation:
+
+```text
+R(Ω, u, d1; +1)
+R(Ω, u, d2; +1)
+```
+
+which implies:
+
+```text
+R(Ω, d1, d2; +1)
+R(Ω, d2, d1; +1)
+```
+
+The local user's synthetic ratings of `Ω` likewise produce category-affinity derivations for that local user. Real reviews can establish additional category relationships, including negative relationships, and can influence the root reviewer's or local user's aggregates through the same inference rules.
+
+These baseline derivations remain distinct. They are not collapsed into a single category relationship or discounted by a separate root-reviewer rule. Their effects are determined by the ordinary derivation and aggregation model, including the number of distinct derivations and the configured α and δ parameters.
+
+Consequently, the baseline is a positive prior over the users and dimensions known to a particular client, not an assertion of objective or complete knowledge. Its influence can grow as the client discovers more users and categories, and actual reviews can make the resulting relationships more or less positive. Different clients may have different baseline graphs while they know different portions of the network.
+
+When the client discovers another valid user or category, the corresponding synthetic baseline triangles become available and may introduce additional derivations. Clients must account for these changes when invalidating cached graph and aggregate results, as described in §5.7.
+
 ---
 
 ## 4. Derived Triangles and Derivations
@@ -791,22 +891,24 @@ Likewise, multiple inferred relationships are not averaged into one edge before 
 
 ### 4.3 Derivation Graphs and Provenance
 
-A **derivation** is a finite directed acyclic graph (DAG) showing how a rating triangle is obtained from original current review records.
+A **derivation** is a finite directed acyclic graph (DAG) showing how a rating triangle is obtained from input premises.
 
-- Each **leaf** is an original current review record with a non-null numeric value.
+- Each **leaf** is either an original current review record with a non-null numeric value or a synthetic virtual-root-reviewer triangle defined in §3.5.
 - Each **inference node** represents one application of one of the four rules in §3.2.
-- Each inference node has two input triangles, which may themselves be original records or derived triangles.
+- Each inference node has two input triangles, which may themselves be original records, synthetic premises, or derived triangles.
 - The root of the derivation is the resulting rating triangle.
+
+A synthetic virtual-root-reviewer triangle is treated as a numerical input premise with its specified strength, but it is not a review record and has no signed-record provenance.
 
 A derivation must be acyclic: no inference may depend, directly or indirectly, on the result it is being used to derive.
 
-The same original review record may support multiple branches of a derivation. Shared evidence is not deduplicated merely because it appears in more than one branch. If a record's strength contributes to two separate input branches that are subsequently combined, its strength is multiplied into the resulting strength through both branches.
+The same original review record or synthetic premise may support multiple branches of a derivation. Shared evidence is not deduplicated merely because it appears in more than one branch. If a premise's strength contributes to two separate input branches that are subsequently combined, its strength is multiplied into the resulting strength through both branches.
 
 For example, if one original review is used in two distinct inference branches, and those branches are later combined, the shared review's strength may occur twice in the product. This is intentional: the review has played two distinct inferential roles.
 
 A derivation is distinct when its underlying evidence and sequence of inference applications produce a distinct valid derivation graph. Swapping the operands of a symmetric inference rule does not create an additional derivation.
 
-A single original review record may participate in many different derivations, and may support multiple branches within one derivation. It is not globally consumed or reserved by the first derivation that uses it.
+A single original review record or synthetic premise may participate in many different derivations, and may support multiple branches within one derivation. It is not globally consumed or reserved by the first derivation that uses it.
 
 ### 4.4 All Distinct Valid Derivations Contribute
 
@@ -831,18 +933,20 @@ There is no shortest-path-only rule, and no single effective relationship is cal
 The strength of a derivation is calculated recursively.
 
 - An original review record with a numeric value has that recorded value as its strength.
+- A synthetic virtual-root-reviewer premise has strength `+1`.
 - An inference node has a strength equal to the product of the strengths of its two input triangles.
 
 Thus, the strength of a complete derivation is the recursively calculated product implied by all of its inference nodes.
 
-The **distance** of a derivation is the maximum number of inference steps along any branch from its resulting triangle back to an original review record.
+The **distance** of a derivation is the maximum number of inference steps along any branch from its resulting triangle back to an original review record or synthetic premise.
 
 - An original review record has distance `0`.
+- A synthetic virtual-root-reviewer premise has distance `0`.
 - An inference node whose two inputs have distances `d1` and `d2` has distance `1 + max(d1, d2)`.
 
-Distance therefore measures the length of the longest inferential chain supporting the result, not the number of distinct original reviews in the derivation.
+Distance therefore measures the length of the longest inferential chain supporting the result, not the number of distinct original reviews or synthetic premises in the derivation.
 
-If a shared original review supports multiple branches, it may occur at different depths along those branches. The derivation's distance is still determined by its longest branch.
+If a shared original review or synthetic premise supports multiple branches, it may occur at different depths along those branches. The derivation's distance is still determined by its longest branch.
 
 Strength and distance are independent properties: strength is calculated by multiplication, while distance is calculated by maximum branch depth.
 
@@ -860,9 +964,9 @@ A rating or tag with a null value likewise does not form a triangle, even if it 
 
 Peers exchange signed review records, not derived triangles, inferred relationships, derivations, or aggregates.
 
-Each client derives its own graph from the original records it has received. This avoids treating another client's inferences as authoritative and allows each client to account for its own private reviews and configured preferences.
+Each client derives its own graph from the original records it has received and the synthetic virtual-root-reviewer premises it generates locally. This avoids treating another client's inferences as authoritative and allows each client to account for its own private reviews and configured preferences.
 
-A derived result that depends on any private review remains private to the client that calculated it.
+A derived result that depends on any private review remains private to the client that calculated it. Synthetic virtual-root-reviewer premises are likewise local and must not be transmitted as graph data or represented as signed records.
 
 ---
 
@@ -874,7 +978,7 @@ An aggregate rating estimates how an evaluator regards a target in a particular 
 
 The calculation is dimension-specific. A rating of a target in another dimension is not direct evidence for the dimension currently being evaluated, although it may contribute to a valid derivation that carries a rating into the dimension being evaluated.
 
-No computed aggregate is transmitted as a protocol rating. Each client derives aggregates locally from the review records and graph it currently knows.
+No computed aggregate is transmitted as a protocol rating. Each client derives aggregates locally from the review records, synthetic virtual-root-reviewer premises, and graph it currently knows.
 
 **Intermediate derived triangles are not aggregated before further inference.** Every valid derivation is propagated through subsequent inference steps with its own strength and distance. α and δ are applied only when calculating the aggregate for the final reviewer, target, and dimension being evaluated.
 
@@ -891,15 +995,17 @@ Each such derivation is one **contribution** to the aggregate.
 For each contribution `p`:
 
 - `v_p` is the strength of the resulting rating triangle, calculated recursively by multiplying strengths at each inference step.
-- `d_p` is the derivation's distance, defined as the maximum number of inference steps along any branch from the resulting triangle to an original review record.
+- `d_p` is the derivation's distance, defined as the maximum number of inference steps along any branch from the resulting triangle to an original review record or synthetic virtual-root-reviewer premise.
 
 A direct rating by the evaluator is a derivation with one original-record leaf and no inference nodes. It therefore has distance `0` and contributes its recorded value.
 
-A derivation with one inference step has distance `1` if both inputs are original records. A derivation with deeper branches has a distance equal to its longest branch.
+A synthetic virtual-root-reviewer premise is likewise a distance-zero contribution when its own reviewer, target, and dimension are the ones being aggregated. It can also support further inferred contributions at greater distances.
 
-Every distinct valid derivation contributes separately, even when multiple derivations produce the same rating triangle or share some of their original evidence.
+A derivation with one inference step has distance `1` if both inputs are original records or synthetic premises. A derivation with deeper branches has a distance equal to its longest branch.
 
-The same original review record may therefore affect an aggregate through multiple derivations. Its strength is included in each derivation's recursively calculated value, and each derivation counts once in its distance layer.
+Every distinct valid derivation contributes separately, even when multiple derivations produce the same rating triangle or share some of their original evidence or synthetic premises.
+
+The same original review record or synthetic premise may therefore affect an aggregate through multiple derivations. Its strength is included in each derivation's recursively calculated value, and each derivation counts once in its distance layer.
 
 ### 5.3 Distance Layers and Aggregation Parameters
 
@@ -1122,7 +1228,7 @@ A null-valued current review of `ReviewZ` would not contribute at all. It would 
 
 The graph is open-ended. There is no global completeness test, and clients cannot establish that they have discovered every relevant record or derivation.
 
-An aggregate is therefore provisional with respect to the records and graph currently known to the client.
+An aggregate is therefore provisional with respect to the records, synthetic root-reviewer premises, and graph currently known to the client.
 
 Discovering a new review may:
 
@@ -1132,15 +1238,16 @@ Discovering a new review may:
 - Change the strength of a derived triangle.
 - Introduce additional derivations at new distances.
 - Change the derivation count or signed sum in one or more distance layers.
+- Change the set of synthetic root-reviewer premises by introducing a newly known user or category.
 - Change aggregates for other targets, dimensions, or reviewers through further valid derivations.
 
-These changes may cascade through multiple derivations, dimensions, targets, and reviewers.
+These changes may cascade through multiple derivations, dimensions, targets, and reviewers. Discovering a user or category can therefore change aggregates even when no new review directly concerns the particular target being evaluated: it may add synthetic baseline premises and new derivations elsewhere in the graph.
 
-Clients are responsible for invalidating cached results and recomputing derived values when relevant records or relationships change. The protocol does not prescribe a particular caching or recomputation implementation.
+Clients are responsible for invalidating cached results and recomputing derived values when relevant records, identity information, known dimensions, known users, or relationships change. The protocol does not prescribe a particular caching or recomputation implementation.
 
 The number of valid derivations can grow rapidly as the graph expands. Clients may use resource limits and incremental computation, but a result that omits derivations because of such limits is partial with respect to the currently known graph and should be treated accordingly.
 
-Different clients may temporarily calculate different aggregates because they know different portions of the graph or have explored different portions of its derivations. Given the same relevant records, the same set of valid derivations, and the same settings, conforming clients should calculate the same result, allowing for ordinary floating-point tolerances.
+Different clients may temporarily calculate different aggregates because they know different portions of the graph or have explored different portions of its derivations. Given the same relevant records, identity resolution, known-user and known-dimension sets, synthetic root-reviewer premises, the same set of valid derivations, and the same settings, conforming clients should calculate the same result, allowing for ordinary floating-point tolerances.
 
 The mathematical result should not depend on record-discovery order. Implementations should make derivation enumeration, derivation identity, and aggregation order-independent apart from negligible floating-point differences.
 
@@ -1302,6 +1409,8 @@ Transport implementations may batch multiple review records into a message or re
 Every record retains its original `reviewer` and signature so that recipients can verify its authenticity. A recipient determines the current record for each logical review tuple according to §2.3, resolving accepted identity rotations before comparing records signed by different credentials. The review identifier derived from that tuple (Section 2.6) is used when a review itself is referenced as a target.
 
 No batch or transport representation may contain a record with `public: false`. Private reviews and derived information that depends on them must never be transmitted.
+
+The virtual root reviewer and its synthetic triangles have no wire representation. They are generated independently by each client from its local graph knowledge and must not be serialized or distributed as if they were signed review records.
 
 ---
 
