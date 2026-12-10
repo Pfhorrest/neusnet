@@ -83,6 +83,8 @@ This is a form of **choosing your own moderation team**. Instead of accepting on
 
 These people are not moderators in the sense of having authority to delete content or control other users' access. Their influence is voluntary and personal: each reader chooses which relationships to trust, and can change those choices at any time. Different people can build different curation networks around the same categories without needing to split a centralized community or win control of its administration.
 
+It is as though every user is their own "server owner" who can delegate to selected staff the power to curate content from an unmoderated common pool. But those "staff" are, in turn, akin to owners of their own servers, and the work they do as staff of others is just what they already do curating their own. Every "server owner" is just borrowing and aggregating the judgements made by select fellow "owners" curating their own "servers", and nobody is actually subservient to anybody else.
+
 This allows Neusnet to wholeheartedly allow for freedom of speech, but with the important caveat that nobody is obligated to listen. No moderator or algorithm can fully stop anyone from saying anything, but the trust graph can sink toxic content below the visibility threshold of people who wouldn't want to see it.
 
 ---
