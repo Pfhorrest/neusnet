@@ -1,5 +1,16 @@
 # neusnet-core
 
+> **This README documents the legacy prototype.** Most of the API described
+> below (rating records, post metadata, version histories, tags, channels, the
+> trust graph, and endorsement lists) implements an earlier version of the
+> protocol, before the specifications were redesigned around the unified
+> review record. It is kept as a description of the code that still exists,
+> not as a description of the current protocol. See
+> [PROGRESS.md](PROGRESS.md) for which modules implement the current
+> specifications, and [`../DEVELOPMENT-ROADMAP.md`](../DEVELOPMENT-ROADMAP.md)
+> for the plan. This README will be rewritten around the current API once
+> the replacement modules exist.
+
 A reference implementation of the core, substrate-independent primitives of
 the [neusnet protocol](../README.md): identity (documents, linking, platform
 binding, key rotation) and signing, canonical JSON, tag normalization, post
