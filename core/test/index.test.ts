@@ -58,6 +58,20 @@ describe('public API (src/index.ts)', () => {
     'signRecoveryPolicyChange',
     'countRecoveryPolicySignatures',
     'resolveRecoveryPolicyHistory',
+    // reviews
+    'caseFold',
+    'isCanonicalCategory',
+    'isCategoryIdentifier',
+    'isHashCategory',
+    'normalizeCategoryInput',
+    'createPost',
+    'createReviewRecord',
+    'hashCategory',
+    'isValidReviewRecord',
+    'reviewId',
+    'reviewKind',
+    'validateReviewRecord',
+    'verifyReviewRecord',
     // metadata
     'validateContentReference',
     'isValidContentReference',
@@ -112,6 +126,9 @@ describe('public API (src/index.ts)', () => {
     expect(api.BASE58_ALPHABET).toHaveLength(58);
     expect(api.EMPTY_RECOVERY_POLICY).toEqual({ recovery_keys: [], recovery_threshold: 0 });
     expect(api.SHA256_DIGEST_PATTERN.test('sha256:' + '0'.repeat(64))).toBe(true);
+    expect(api.ROOT_CATEGORY).toBe('');
+    expect(api.HASH_CATEGORY_PATTERN.test('#sha256:' + '0'.repeat(64))).toBe(true);
+    expect(api.REVIEW_ID_PATTERN.test('review:' + '0'.repeat(64))).toBe(true);
     expect(api.CORE_DIMENSIONS).toEqual(['true', 'good', 'important', 'new']);
     expect(new api.UnrecognizedVersionError(2)).toBeInstanceOf(Error);
   });
