@@ -186,6 +186,7 @@ describe('README examples', () => {
     expect(resolveIdentityChain(aliceId, [rotation])).toEqual({
       currentId: nextId,
       chain: [aliceId, nextId],
+      authorities: ['standard'],
     });
   });
   it('linked-identity aggregation', () => {

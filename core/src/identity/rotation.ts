@@ -1,52 +1,72 @@
+import { canonicalizeJson } from '../canonicalization/jcs.js';
+import { SHA256_DIGEST_PATTERN } from '../canonicalization/tagged-digest.js';
 import { NID1_PREFIX, encodeNid1, generateKeypair, isValidNid1 } from './keypair.js';
+import {
+  hashRecoveryPolicy,
+  normalizeRecoveryPolicy,
+  type RecoveryPolicy,
+} from './recovery-policy.js';
 import { signObject, verifyNativeSignature, type SignatureVerifier } from './signing.js';
 
-/** Fields shared by both forms of key rotation declaration (identity.md §6.1–§6.2). */
+/** Fields shared by both forms of key rotation declaration (identity.md §6.1, §6.3). */
 interface RotationBase {
   neusnet_version: 1;
   type: 'key_rotation';
   old_id: string;
   new_id: string;
   timestamp: number;
-  /** The new key's consent, over the same payload as every other signature. */
+  /** The new credential's consent, over the same payload as every other signature. */
   new_signature: string;
 }
 
-/** A standard rotation: signed by both the old key and the new key (§6.1). */
+/** A standard rotation: signed by both the old and the new credential (§6.1). */
 export interface StandardRotation extends RotationBase {
+  recovery_policy: null;
   old_signature: string;
 }
 
-/** One recovery key's signature on a recovery rotation. */
+/** One recovery key's signature on a recovery rotation (§6.3). */
 export interface RecoverySignature {
   recovery_key: string;
   signature: string;
 }
 
-/** A recovery rotation: authorized by a quorum of registered recovery keys instead of the old key (§6.2). */
+/**
+ * A recovery rotation: authorized by a quorum of the identity's recovery
+ * keys instead of the old credential (§6.3). `recovery_policy` is the
+ * `sha256:` digest of the exact policy whose keys authorize it.
+ */
 export interface RecoveryRotation extends RotationBase {
+  recovery_policy: string;
   recovery_signatures: RecoverySignature[];
 }
 
 export type KeyRotation = StandardRotation | RecoveryRotation;
 
+/** How a rotation was authorized. */
+export type RotationAuthority = 'standard' | 'recovery';
+
 /**
- * What every signature on a rotation covers: the declaration's identity
- * fields, and none of its signature fields. (`signObject` alone isn't
- * enough here — it excludes only a field named `signature`, and a rotation
- * carries `old_signature`, `new_signature`, and `recovery_signatures`.)
+ * The fields every signature on a rotation covers (identity.md §6.1, "What
+ * is signed"): the declaration without any of its signature fields.
+ * `signObject` alone is not enough here, since it excludes only a field
+ * named `signature`, and a rotation carries `old_signature`,
+ * `new_signature`, and `recovery_signatures`.
  */
-interface RotationPayload {
+export interface RotationPayload {
   neusnet_version: 1;
   type: 'key_rotation';
   old_id: string;
   new_id: string;
+  recovery_policy: string | null;
   timestamp: number;
 }
 
-function payloadOf(rotation: {
+/** The common signed payload of a rotation declaration (identity.md §6.1). */
+export function rotationPayload(rotation: {
   old_id: string;
   new_id: string;
+  recovery_policy: string | null;
   timestamp: number;
 }): RotationPayload {
   return {
@@ -54,6 +74,7 @@ function payloadOf(rotation: {
     type: 'key_rotation',
     old_id: rotation.old_id,
     new_id: rotation.new_id,
+    recovery_policy: rotation.recovery_policy,
     timestamp: rotation.timestamp,
   };
 }
@@ -84,12 +105,15 @@ function nonEmptyString(value: unknown, what: string): string {
 }
 
 /**
- * Validate and return a key rotation declaration per identity.md §6.
+ * Validate and return a key rotation declaration per identity.md §6.1 and
+ * §6.3.
  *
  * Checks shape only; whether the signatures hold is {@link verifyKeyRotation}.
- * A declaration must carry exactly one authorization form — `old_signature`
- * (standard) or `recovery_signatures` (recovery) — never both, since it
- * would be ambiguous which one the declaration stands on.
+ * A declaration carries exactly one authorization form: `old_signature`
+ * with `recovery_policy: null` (standard), or `recovery_signatures` with
+ * the `sha256:` digest of the authorizing policy in `recovery_policy`
+ * (recovery). Never both, since it would be ambiguous which one the
+ * declaration stands on.
  */
 export function validateKeyRotation(value: unknown): KeyRotation {
   if (typeof value !== 'object' || value === null) {
@@ -127,9 +151,21 @@ export function validateKeyRotation(value: unknown): KeyRotation {
   };
 
   if (hasOld) {
-    return { ...base, old_signature: nonEmptyString(obj.old_signature, '"old_signature"') };
+    if (obj.recovery_policy !== null) {
+      fail('a standard rotation must carry "recovery_policy": null');
+    }
+    return {
+      ...base,
+      recovery_policy: null,
+      old_signature: nonEmptyString(obj.old_signature, '"old_signature"'),
+    };
   }
 
+  if (typeof obj.recovery_policy !== 'string' || !SHA256_DIGEST_PATTERN.test(obj.recovery_policy)) {
+    fail(
+      `a recovery rotation's "recovery_policy" must be "sha256:" and 64 lowercase hex digits, got ${JSON.stringify(obj.recovery_policy)}`,
+    );
+  }
   if (!Array.isArray(obj.recovery_signatures) || obj.recovery_signatures.length === 0) {
     fail('"recovery_signatures" must be a non-empty array');
   }
@@ -145,7 +181,11 @@ export function validateKeyRotation(value: unknown): KeyRotation {
       signature: nonEmptyString(e.signature, 'a recovery "signature"'),
     };
   });
-  return { ...base, recovery_signatures: recoverySignatures };
+  return {
+    ...base,
+    recovery_policy: obj.recovery_policy,
+    recovery_signatures: recoverySignatures,
+  };
 }
 
 /** Check whether a value is a valid key rotation declaration, without throwing. */
@@ -158,6 +198,11 @@ export function isValidKeyRotation(value: unknown): value is KeyRotation {
   }
 }
 
+/** How a declaration is authorized: `standard` if it carries `old_signature`, otherwise `recovery`. */
+export function rotationAuthority(rotation: KeyRotation): RotationAuthority {
+  return 'old_signature' in rotation ? 'standard' : 'recovery';
+}
+
 /**
  * Create a standard rotation (identity.md §6.1) from the old key to the
  * new one, signed by both. The identifiers are derived from the keys, so
@@ -168,9 +213,10 @@ export function createStandardRotation(
   oldSecretKey: Uint8Array,
   newSecretKey: Uint8Array,
 ): StandardRotation {
-  const payload = payloadOf({
+  const payload = rotationPayload({
     old_id: encodeNid1(generateKeypair(oldSecretKey).publicKey),
     new_id: encodeNid1(generateKeypair(newSecretKey).publicKey),
+    recovery_policy: null,
     timestamp: input.timestamp,
   });
   return validateKeyRotation({
@@ -181,20 +227,24 @@ export function createStandardRotation(
 }
 
 /**
- * Create a recovery rotation (identity.md §6.2) for `old_id` — whose key
- * is, by assumption, lost — signed by the given recovery keys and by the
- * new key. Whether enough of them were registered, and enough signed, is
- * decided by {@link verifyKeyRotation} against the identity's registered
- * recovery set.
+ * Create a recovery rotation (identity.md §6.3) for `old_id`, whose
+ * primary key is presumed lost or compromised, signed by the given
+ * recovery keys and by the new key.
+ *
+ * `recovery_policy` is the digest of the policy being invoked, from
+ * `hashRecoveryPolicy(canonicalIdentity, policy)`. Whether that policy is
+ * the accepted one, and whether enough of its keys signed, is decided by
+ * {@link verifyKeyRotation}.
  */
 export function createRecoveryRotation(
-  input: { old_id: string; timestamp: number },
+  input: { old_id: string; recovery_policy: string; timestamp: number },
   recoverySecretKeys: readonly Uint8Array[],
   newSecretKey: Uint8Array,
 ): RecoveryRotation {
-  const payload = payloadOf({
+  const payload = rotationPayload({
     old_id: input.old_id,
     new_id: encodeNid1(generateKeypair(newSecretKey).publicKey),
+    recovery_policy: input.recovery_policy,
     timestamp: input.timestamp,
   });
   return validateKeyRotation({
@@ -209,38 +259,39 @@ export function createRecoveryRotation(
 
 export interface VerifyKeyRotationOptions {
   /**
-   * The recovery keys, and threshold, authorized to rotate `old_id` — taken
-   * from whichever identity document the caller treats as authoritative for
-   * it. Required to verify a recovery rotation. Which document that is, is
-   * a real question (identity.md §8): a compromised primary key can publish
-   * a document naming recovery keys of its own, so this library takes the
-   * answer as an input rather than assuming one.
+   * The recovery policy accepted for the identity being recovered, and that
+   * identity's canonical identifier (identity.md §6.5), which the policy
+   * hash is bound to. Required to verify a recovery rotation. Determine it
+   * from the identity's history with `resolveRecoveryPolicyHistory`, or let
+   * `resolveIdentities` do the whole job.
    */
-  recovery?: { keys: readonly string[]; threshold?: number };
-  /** Signature check for the old and new identities of a *standard* rotation, if they aren't native (default: native `nid1`). */
+  recovery?: { identity: string; policy: RecoveryPolicy };
+  /** Signature check for the old and new credentials, if they aren't native (default: native `nid1`). */
   verify?: SignatureVerifier;
 }
 
 /**
- * Whether a rotation declaration is properly authorized (identity.md §6.1–§6.2).
+ * Whether a rotation declaration is properly authorized (identity.md §6.1,
+ * §6.3).
  *
- * - **Standard:** both the old key and the new key signed.
- * - **Recovery:** the new key signed, and at least `threshold` of the
- *   *distinct* registered recovery keys signed.
+ * - **Standard:** both the old and the new credential signed the payload.
+ * - **Recovery:** following §6.3's procedure, the declaration names the
+ *   accepted policy (its `recovery_policy` digest matches), that policy is
+ *   nonempty, at least `recovery_threshold` of its **distinct** keys signed,
+ *   and the new credential signed.
  *
- * Recovery signatures are counted, not required: an entry from a key that
- * isn't registered, or whose signature doesn't verify, is ignored rather
- * than invalidating the declaration (`recovery_signatures` lies outside
- * what the signatures cover, so a relay could append entries), and a key
- * counts once however many times it appears (or one key listed twice
- * would satisfy a threshold of 2).
+ * Recovery signatures are counted, not required: an entry from a key
+ * outside the policy, or whose signature does not verify, is ignored
+ * rather than invalidating the declaration (`recovery_signatures` lies
+ * outside what the signatures cover, so a relay could append entries), and
+ * a key counts once however many times it appears.
  */
 export function verifyKeyRotation(
   rotation: KeyRotation,
   options?: VerifyKeyRotationOptions,
 ): boolean {
   const verify = options?.verify ?? verifyNativeSignature;
-  const payload = payloadOf(rotation);
+  const payload = rotationPayload(rotation);
   const holds = (signature: string, signerId: string, check: SignatureVerifier): boolean =>
     check({ ...payload, signature }, signerId);
 
@@ -252,54 +303,87 @@ export function verifyKeyRotation(
 
   const recovery = options?.recovery;
   if (recovery === undefined) return false;
-  const threshold = recovery.threshold ?? 1;
-  if (!Number.isInteger(threshold) || threshold < 1) return false;
+  let policy: RecoveryPolicy;
+  let expectedHash: string;
+  try {
+    policy = normalizeRecoveryPolicy(recovery.policy);
+    expectedHash = hashRecoveryPolicy(recovery.identity, policy);
+  } catch {
+    return false;
+  }
+  // §6.3: "An empty recovery policy cannot authorize a recovery rotation."
+  if (policy.recovery_keys.length === 0) return false;
+  if (rotation.recovery_policy !== expectedHash) return false;
 
-  const registered = new Set(recovery.keys);
+  const authorized = new Set(policy.recovery_keys);
   const counted = new Set<string>();
   for (const { recovery_key, signature } of rotation.recovery_signatures) {
-    if (registered.has(recovery_key) && holds(signature, recovery_key, verifyNativeSignature)) {
-      counted.add(recovery_key);
-    }
+    if (counted.has(recovery_key) || !authorized.has(recovery_key)) continue;
+    if (holds(signature, recovery_key, verifyNativeSignature)) counted.add(recovery_key);
   }
-  return counted.size >= threshold;
+  return counted.size >= policy.recovery_threshold;
 }
 
 export type SuccessorResult =
   | { status: 'none' }
-  | { status: 'rotated'; newId: string; declaration: KeyRotation }
-  | { status: 'contested'; candidates: string[] };
+  | { status: 'rotated'; newId: string; authority: RotationAuthority; declaration: KeyRotation }
+  | { status: 'contested'; authority: RotationAuthority; candidates: string[] };
 
 /**
- * Find the successor of `oldId` among a set of rotation declarations,
- * **which the caller must already have verified** ({@link verifyKeyRotation}).
+ * Find the successor of `oldId` among rotation declarations **which the
+ * caller must already have verified** ({@link verifyKeyRotation}), applying
+ * the precedence rules of identity.md §6.1:
  *
- * If every declaration for `oldId` names the same new identity — however
- * many there are, and however each was authorized — that is its successor
- * (the earliest declaration is reported). If valid declarations name
- * *different* successors, the identity is **contested**: a compromised key
- * can always issue a rotation of its own, and nothing in the protocol
- * says which of two competing rotations is right, so this reports the fork
- * and leaves the policy to the client (identity.md §8).
+ * 1. A recovery rotation outranks any standard rotation from the same old
+ *    credential, regardless of timestamps.
+ * 2. Recovery rotations naming the same successor are compatible.
+ * 3. Recovery rotations naming different successors are contested; they
+ *    are not decided by timestamp.
+ * 4. Without a recovery rotation, standard rotations naming different
+ *    successors are contested.
+ *
+ * Several declarations naming the same successor are not a conflict. The
+ * earliest of them is reported as `declaration`.
+ *
+ * Rule 5 (a recovered identity cannot be redirected by the retired
+ * credential's standard rotation) follows from rule 1. The specification's
+ * further statement that a retired credential cannot start a competing
+ * branch after its successor "has been accepted" depends on what a client
+ * accepted earlier; this function has no such state, so a standard
+ * rotation issued later from the same credential makes the identity
+ * contested under rule 4 (recorded in PROGRESS.md).
  */
 export function resolveSuccessor(
   oldId: string,
   verifiedRotations: readonly KeyRotation[],
 ): SuccessorResult {
   const relevant = verifiedRotations.filter((r) => r.old_id === oldId);
-  const newIds = [...new Set(relevant.map((r) => r.new_id))].sort();
-  if (newIds.length === 0) return { status: 'none' };
-  if (newIds.length > 1) return { status: 'contested', candidates: newIds };
-  // Safe: `relevant` is non-empty here (`newIds` had exactly one entry).
-  const earliest = [...relevant].sort((a, b) => a.timestamp - b.timestamp)[0]!;
-  return { status: 'rotated', newId: earliest.new_id, declaration: earliest };
+  const recovery = relevant.filter((r) => rotationAuthority(r) === 'recovery');
+  const authority: RotationAuthority = recovery.length > 0 ? 'recovery' : 'standard';
+  const pool = recovery.length > 0 ? recovery : relevant;
+  if (pool.length === 0) return { status: 'none' };
+
+  const newIds = [...new Set(pool.map((r) => r.new_id))].sort();
+  if (newIds.length > 1) return { status: 'contested', authority, candidates: newIds };
+
+  const [earliest] = [...pool].sort(
+    (a, b) => a.timestamp - b.timestamp || compareStrings(canonicalizeJson(a), canonicalizeJson(b)),
+  );
+  // Safe: `pool` is non-empty here.
+  return { status: 'rotated', newId: earliest!.new_id, authority, declaration: earliest! };
+}
+
+function compareStrings(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 export interface IdentityChain {
-  /** The identity the chain currently ends at: the last one reached without ambiguity. */
+  /** The credential the chain currently ends at: the last one reached without ambiguity. */
   currentId: string;
-  /** Every identity on the way, starting with the one asked about. */
+  /** Every credential on the way, starting with the one asked about. */
   chain: string[];
+  /** How each step was authorized: `authorities[i]` is the step from `chain[i]` to `chain[i + 1]`. */
+  authorities: RotationAuthority[];
   /** Set if the chain stopped because `at` has competing successors. */
   contested?: { at: string; candidates: string[] };
   /** Set if the chain stopped because it looped back on itself. */
@@ -307,7 +391,8 @@ export interface IdentityChain {
 }
 
 /**
- * Follow rotations from `startId` as far as they unambiguously go. As with
+ * Follow rotations forward from `startId` as far as they unambiguously go
+ * (identity.md §6.1, "Chains and competing rotations"). As with
  * {@link resolveSuccessor}, the rotations must already be verified.
  */
 export function resolveIdentityChain(
@@ -315,19 +400,24 @@ export function resolveIdentityChain(
   verifiedRotations: readonly KeyRotation[],
 ): IdentityChain {
   const chain = [startId];
+  const authorities: RotationAuthority[] = [];
   let current = startId;
   for (;;) {
     const successor = resolveSuccessor(current, verifiedRotations);
-    if (successor.status === 'none') return { currentId: current, chain };
+    if (successor.status === 'none') return { currentId: current, chain, authorities };
     if (successor.status === 'contested') {
       return {
         currentId: current,
         chain,
+        authorities,
         contested: { at: current, candidates: successor.candidates },
       };
     }
-    if (chain.includes(successor.newId)) return { currentId: current, chain, cyclic: true };
+    if (chain.includes(successor.newId)) {
+      return { currentId: current, chain, authorities, cyclic: true };
+    }
     chain.push(successor.newId);
+    authorities.push(successor.authority);
     current = successor.newId;
   }
 }

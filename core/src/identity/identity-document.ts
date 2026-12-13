@@ -1,4 +1,4 @@
-import { validateContentReference, type ContentReference } from '../metadata/content-reference.js';
+import { SHA256_DIGEST_PATTERN } from '../canonicalization/tagged-digest.js';
 import { NID1_PREFIX, encodeNid1, generateKeypair, isValidNid1 } from './keypair.js';
 import {
   signObject,
@@ -24,6 +24,16 @@ export interface IdentityLink {
   signature: string;
 }
 
+/**
+ * One previous recovery key's authorization of a recovery-policy change
+ * (identity.md §5.2, `recovery_policy_signatures`): its signature over the
+ * recovery-policy-change payload of §6.2.
+ */
+export interface RecoveryPolicySignature {
+  recovery_key: string;
+  signature: string;
+}
+
 /** An identity document (identity.md §5.2). */
 export interface IdentityDocument {
   neusnet_version: 1;
@@ -31,11 +41,17 @@ export interface IdentityDocument {
   id: string;
   display_name?: string;
   bio?: string;
-  avatar?: ContentReference;
+  /** An absolute URI identifying the avatar image; not the image itself. */
+  avatar?: string;
   links?: ProfileLink[];
   status?: string;
+  /** Distinct `nid1` identifiers in lexicographic order. */
   recovery_keys?: string[];
   recovery_threshold?: number;
+  /** `sha256:<hex>` of the previously accepted policy, when this document changes it (§6.2). */
+  recovery_policy_previous_hash?: string;
+  /** The previous policy's quorum authorizing the change, when that policy was nonempty (§6.2). */
+  recovery_policy_signatures?: RecoveryPolicySignature[];
   linked_ids?: IdentityLink[];
   aggregate_linked?: boolean;
   proxy?: boolean;
@@ -108,6 +124,7 @@ function validateProfileLinks(value: unknown): ProfileLink[] {
 function validateRecoveryKeys(value: unknown, ownId: string): string[] {
   if (!Array.isArray(value)) fail('"recovery_keys" must be an array when present');
   const seen = new Set<string>();
+  let previous: string | undefined;
   for (const key of value) {
     if (typeof key !== 'string' || !isValidNid1(key)) {
       fail(`every recovery key must be a valid nid1 identifier, got ${JSON.stringify(key)}`);
@@ -120,8 +137,35 @@ function validateRecoveryKeys(value: unknown, ownId: string): string[] {
     // A key listed twice must not be able to count twice toward a threshold.
     if (seen.has(key)) fail(`recovery key ${JSON.stringify(key)} is listed more than once`);
     seen.add(key);
+    // §5.2: "Entries ... must be listed in lexicographic order by their
+    // encoded identifier." Identifiers are ASCII, so code-unit order is it.
+    if (previous !== undefined && key < previous) {
+      fail('"recovery_keys" must be listed in lexicographic order');
+    }
+    previous = key;
   }
   return value as string[];
+}
+
+function validateRecoveryPolicySignatures(value: unknown): RecoveryPolicySignature[] {
+  if (!Array.isArray(value) || value.length === 0) {
+    fail('"recovery_policy_signatures" must be a non-empty array when present');
+  }
+  return value.map((entry: unknown): RecoveryPolicySignature => {
+    if (typeof entry !== 'object' || entry === null) {
+      fail('each entry in "recovery_policy_signatures" must be an object');
+    }
+    const e = entry as Record<string, unknown>;
+    if (typeof e.recovery_key !== 'string' || !isValidNid1(e.recovery_key)) {
+      fail(
+        `a recovery-policy signature's "recovery_key" must be a valid nid1 identifier, got ${JSON.stringify(e.recovery_key)}`,
+      );
+    }
+    if (typeof e.signature !== 'string' || e.signature.length === 0) {
+      fail('a recovery-policy signature entry must carry a non-empty "signature"');
+    }
+    return { recovery_key: e.recovery_key, signature: e.signature };
+  });
 }
 
 function validateIdentityLinks(value: unknown, ownId: string): IdentityLink[] {
@@ -182,7 +226,12 @@ export function validateIdentityDocument(value: unknown): IdentityDocument {
   const status = optionalString(obj, 'status');
   if (status !== undefined) result.status = status;
 
-  if (obj.avatar !== undefined) result.avatar = validateContentReference(obj.avatar);
+  if (obj.avatar !== undefined) {
+    if (typeof obj.avatar !== 'string' || !isAbsoluteUrl(obj.avatar)) {
+      fail(`"avatar" must be an absolute URI string, got ${JSON.stringify(obj.avatar)}`);
+    }
+    result.avatar = obj.avatar;
+  }
   if (obj.links !== undefined) result.links = validateProfileLinks(obj.links);
 
   if (obj.recovery_keys !== undefined)
@@ -204,6 +253,27 @@ export function validateIdentityDocument(value: unknown): IdentityDocument {
       );
     }
     result.recovery_threshold = threshold;
+  }
+
+  if (obj.recovery_policy_previous_hash !== undefined) {
+    const previousHash = obj.recovery_policy_previous_hash;
+    if (typeof previousHash !== 'string' || !SHA256_DIGEST_PATTERN.test(previousHash)) {
+      fail(
+        `"recovery_policy_previous_hash" must be "sha256:" followed by 64 lowercase hex digits, got ${JSON.stringify(previousHash)}`,
+      );
+    }
+    result.recovery_policy_previous_hash = previousHash;
+  }
+  if (obj.recovery_policy_signatures !== undefined) {
+    // The signed payload names the previous policy's hash (§6.2), and the
+    // document must carry that same hash; signatures without it authorize
+    // nothing identifiable.
+    if (result.recovery_policy_previous_hash === undefined) {
+      fail('"recovery_policy_signatures" requires "recovery_policy_previous_hash"');
+    }
+    result.recovery_policy_signatures = validateRecoveryPolicySignatures(
+      obj.recovery_policy_signatures,
+    );
   }
 
   if (obj.linked_ids !== undefined) result.linked_ids = validateIdentityLinks(obj.linked_ids, id);
@@ -244,11 +314,14 @@ export interface CreateIdentityDocumentInput {
   id: string;
   display_name?: string;
   bio?: string;
-  avatar?: ContentReference;
+  avatar?: string;
   links?: ProfileLink[];
   status?: string;
+  /** In any order; the document lists them sorted, as §5.2 requires. An empty list is omitted. */
   recovery_keys?: string[];
   recovery_threshold?: number;
+  recovery_policy_previous_hash?: string;
+  recovery_policy_signatures?: RecoveryPolicySignature[];
   linked_ids?: IdentityLink[];
   aggregate_linked?: boolean;
   proxy?: boolean;
@@ -259,6 +332,12 @@ export interface CreateIdentityDocumentInput {
 
 /**
  * Construct and sign an identity document with a native Ed25519 key.
+ *
+ * The signature covers every field but `signature` itself, including
+ * `recovery_policy_signatures` and the link records in `linked_ids`
+ * (identity.md §5.2: "over all other fields"). A policy change therefore
+ * gathers its recovery signatures first and is signed by the primary key
+ * last; see `recovery-policy.ts`.
  *
  * `input.id` must be the `nid1` identifier of `secretKey` itself — a
  * document signed by one key but naming another could never verify, so it
@@ -276,10 +355,16 @@ export function createIdentityDocument(
       `createIdentityDocument: id ${JSON.stringify(input.id)} is not the identifier of the signing key (${ownId})`,
     );
   }
+  const { recovery_keys: recoveryKeys, ...rest } = input;
   const unsigned = {
     neusnet_version: 1,
     type: 'identity',
-    ...Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)),
+    ...Object.fromEntries(
+      Object.entries(rest as Record<string, unknown>).filter(([, v]) => v !== undefined),
+    ),
+    ...(recoveryKeys !== undefined && recoveryKeys.length > 0
+      ? { recovery_keys: [...recoveryKeys].sort() }
+      : {}),
   };
   validateIdentityDocument(unsigned);
   return validateIdentityDocument(signObject(unsigned, secretKey)) as IdentityDocument & {

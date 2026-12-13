@@ -4,8 +4,11 @@
  * network, storage, or UI.
  *
  * Modules are grouped by the layer of the specification they implement:
- * encoding and canonicalization (the byte-level plumbing), identity
- * (identity.md), metadata (metadata.md), and ratings (ratings.md).
+ * encoding and canonicalization (the byte-level plumbing) and identity
+ * (spec/identity.md). The post-metadata, ratings, and hosting exports at the
+ * end are a legacy prototype of the earlier protocol, kept only until their
+ * replacements from spec/reviews.md and spec/hosting.md land (see
+ * PROGRESS.md, "Legacy modules").
  */
 
 // Encoding and canonicalization
@@ -13,6 +16,7 @@ export { BASE58_ALPHABET, decodeBase58, encodeBase58 } from './encoding/base58.j
 export { BASE36_ALPHABET, decodeBase36, encodeBase36 } from './encoding/base36.js';
 export { decodeBase64Url, encodeBase64Url } from './encoding/base64url.js';
 export { canonicalizeJson } from './canonicalization/jcs.js';
+export { SHA256_DIGEST_PATTERN, taggedJcsSha256Hex } from './canonicalization/tagged-digest.js';
 
 // Identity (identity.md)
 export {
@@ -42,6 +46,7 @@ export {
   type IdentityDocument,
   type IdentityLink,
   type ProfileLink,
+  type RecoveryPolicySignature,
   type VerifyOptions,
 } from './identity/identity-document.js';
 export {
@@ -57,6 +62,7 @@ export {
   identityDocumentPath,
   rotationDeclarationPath,
 } from './identity/ipns.js';
+// Legacy: operates on the legacy rating records; to be adapted in roadmap Phase 6.
 export {
   applyIdentityMapping,
   computeIdentityMapping,
@@ -66,21 +72,55 @@ export {
   type LinkedCluster,
 } from './identity/linked-clusters.js';
 export {
+  EMPTY_RECOVERY_POLICY,
+  countRecoveryPolicySignatures,
+  hashRecoveryPolicy,
+  normalizeRecoveryPolicy,
+  recoveryPoliciesEqual,
+  recoveryPolicyChangePayload,
+  recoveryPolicyOf,
+  resolveRecoveryPolicyHistory,
+  signRecoveryPolicyChange,
+  type PolicyChangeRejection,
+  type PolicyTransition,
+  type RecoveryPolicy,
+  type RecoveryPolicyChangePayload,
+  type RecoveryPolicyHistory,
+  type RejectedPolicyChange,
+  type ResolveRecoveryPolicyHistoryInput,
+} from './identity/recovery-policy.js';
+export {
   createRecoveryRotation,
   createStandardRotation,
   isValidKeyRotation,
   resolveIdentityChain,
   resolveSuccessor,
+  rotationAuthority,
+  rotationPayload,
   validateKeyRotation,
   verifyKeyRotation,
   type IdentityChain,
   type KeyRotation,
   type RecoveryRotation,
   type RecoverySignature,
+  type RotationAuthority,
+  type RotationPayload,
   type StandardRotation,
   type SuccessorResult,
   type VerifyKeyRotationOptions,
 } from './identity/rotation.js';
+export {
+  resolveIdentities,
+  type IdentityResolver,
+  type ResolveIdentitiesInput,
+  type ResolvedIdentity,
+} from './identity/identity-resolution.js';
+
+// ---------------------------------------------------------------------------
+// Legacy prototype of the earlier protocol (metadata.md and ratings.md, both
+// since replaced by spec/reviews.md and spec/hosting.md). Kept exported only
+// until the replacements land; see PROGRESS.md, "Legacy modules".
+// ---------------------------------------------------------------------------
 
 // Post metadata (metadata.md)
 export {

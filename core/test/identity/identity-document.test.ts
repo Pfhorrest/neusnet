@@ -19,6 +19,10 @@ const OWNER_ID = encodeNid1(OWNER.publicKey);
 const OTHER_ID = encodeNid1(OTHER.publicKey);
 const RECOVERY_1_ID = encodeNid1(RECOVERY_1.publicKey);
 const RECOVERY_2_ID = encodeNid1(RECOVERY_2.publicKey);
+// identity.md §5.2: recovery keys "must be listed in lexicographic order by
+// their encoded identifier".
+const SORTED_RECOVERY_IDS = [RECOVERY_1_ID, RECOVERY_2_ID].sort();
+const PREVIOUS_HASH = 'sha256:' + 'ab'.repeat(32);
 
 const MINIMAL = {
   neusnet_version: 1,
@@ -37,14 +41,16 @@ describe('validateIdentityDocument — required fields', () => {
       ...MINIMAL,
       display_name: 'Alice',
       bio: 'Writes about modal logic.',
-      avatar: { uri: 'ipfs://bafyavatar', mime_type: 'image/png', size: 1234 },
+      avatar: 'ipfs://bafyavatar',
       links: [
         { url: 'https://example.com/alice', label: 'Home page' },
         { url: 'https://reddit.com/user/alice' },
       ],
       status: 'writing',
-      recovery_keys: [RECOVERY_1_ID, RECOVERY_2_ID],
+      recovery_keys: SORTED_RECOVERY_IDS,
       recovery_threshold: 2,
+      recovery_policy_previous_hash: PREVIOUS_HASH,
+      recovery_policy_signatures: [{ recovery_key: RECOVERY_1_ID, signature: 'sig...' }],
       aggregate_linked: true,
       signature: 'sig...',
     };
@@ -63,7 +69,7 @@ describe('validateIdentityDocument — required fields', () => {
   });
 
   it('accepts a non-native identifier (identity.md §2.1: other substrates are valid identities)', () => {
-    expect(() => validateIdentityDocument({ ...MINIMAL, id: 'at://did:plc:abc123' })).not.toThrow();
+    expect(() => validateIdentityDocument({ ...MINIMAL, id: 'did:plc:abc123' })).not.toThrow();
   });
 
   it('rejects an id that claims to be a nid1 identifier but is malformed', () => {
@@ -91,9 +97,21 @@ describe('validateIdentityDocument — profile fields', () => {
     expect(() => validateIdentityDocument({ ...MINIMAL, [field]: 42 })).toThrow();
   });
 
-  it('validates the avatar as a content reference (metadata.md §4)', () => {
-    expect(() => validateIdentityDocument({ ...MINIMAL, avatar: { uri: '' } })).toThrow();
-    expect(() => validateIdentityDocument({ ...MINIMAL, avatar: 'ipfs://x' })).toThrow();
+  it.each(['https://example.com/avatar.png', 'ipfs://bafyavatar'])(
+    'accepts an absolute URI avatar of any scheme: %s (identity.md §5.2)',
+    (avatar) => {
+      expect(validateIdentityDocument({ ...MINIMAL, avatar }).avatar).toBe(avatar);
+    },
+  );
+
+  it('rejects an avatar that is not an absolute URI string (it is a URI, not an embedded or structured reference)', () => {
+    expect(() => validateIdentityDocument({ ...MINIMAL, avatar: '' })).toThrow();
+    expect(() =>
+      validateIdentityDocument({ ...MINIMAL, avatar: '/relative/avatar.png' }),
+    ).toThrow();
+    expect(() =>
+      validateIdentityDocument({ ...MINIMAL, avatar: { uri: 'ipfs://bafyavatar' } }),
+    ).toThrow();
   });
 
   it('requires each link to have an absolute URL', () => {
@@ -129,12 +147,26 @@ describe('validateIdentityDocument — recovery keys (identity.md §3.3, §5.2)'
     expect(() => validateIdentityDocument({ ...MINIMAL, recovery_keys: [OWNER_ID] })).toThrow();
   });
 
+  it('requires recovery keys in lexicographic order (identity.md §5.2)', () => {
+    const unsorted = [...SORTED_RECOVERY_IDS].reverse();
+    expect(() => validateIdentityDocument({ ...MINIMAL, recovery_keys: unsorted })).toThrow(
+      /lexicographic/,
+    );
+    expect(() =>
+      validateIdentityDocument({ ...MINIMAL, recovery_keys: SORTED_RECOVERY_IDS }),
+    ).not.toThrow();
+  });
+
+  it('accepts an empty recovery_keys array as the empty policy (omission is recommended, not required)', () => {
+    expect(validateIdentityDocument({ ...MINIMAL, recovery_keys: [] }).recovery_keys).toEqual([]);
+  });
+
   it('accepts a threshold up to the number of recovery keys', () => {
     for (const threshold of [1, 2]) {
       expect(() =>
         validateIdentityDocument({
           ...MINIMAL,
-          recovery_keys: [RECOVERY_1_ID, RECOVERY_2_ID],
+          recovery_keys: SORTED_RECOVERY_IDS,
           recovery_threshold: threshold,
         }),
       ).not.toThrow();
@@ -147,7 +179,7 @@ describe('validateIdentityDocument — recovery keys (identity.md §3.3, §5.2)'
       expect(() =>
         validateIdentityDocument({
           ...MINIMAL,
-          recovery_keys: [RECOVERY_1_ID, RECOVERY_2_ID],
+          recovery_keys: SORTED_RECOVERY_IDS,
           recovery_threshold,
         }),
       ).toThrow();
@@ -159,6 +191,57 @@ describe('validateIdentityDocument — recovery keys (identity.md §3.3, §5.2)'
     expect(() =>
       validateIdentityDocument({ ...MINIMAL, recovery_keys: [], recovery_threshold: 1 }),
     ).toThrow();
+  });
+});
+
+describe('validateIdentityDocument — recovery-policy change fields (identity.md §5.2, §6.2)', () => {
+  const entry = { recovery_key: RECOVERY_1_ID, signature: 'sig...' };
+
+  it('accepts a previous-policy hash on its own (a change from an empty policy carries no signatures)', () => {
+    const doc = validateIdentityDocument({
+      ...MINIMAL,
+      recovery_policy_previous_hash: PREVIOUS_HASH,
+    });
+    expect(doc.recovery_policy_previous_hash).toBe(PREVIOUS_HASH);
+  });
+
+  it.each([
+    ['no algorithm prefix', 'ab'.repeat(32)],
+    ['a different algorithm', 'blake3:' + 'ab'.repeat(32)],
+    ['uppercase hex', 'sha256:' + 'AB'.repeat(32)],
+    ['a short digest', 'sha256:' + 'ab'.repeat(31)],
+    ['a non-string', 42],
+  ])('rejects a previous-policy hash with %s', (_why, recovery_policy_previous_hash) => {
+    expect(() => validateIdentityDocument({ ...MINIMAL, recovery_policy_previous_hash })).toThrow();
+  });
+
+  it('accepts recovery-policy signatures alongside the previous-policy hash they cover', () => {
+    const doc = validateIdentityDocument({
+      ...MINIMAL,
+      recovery_policy_previous_hash: PREVIOUS_HASH,
+      recovery_policy_signatures: [entry],
+    });
+    expect(doc.recovery_policy_signatures).toEqual([entry]);
+  });
+
+  it('rejects recovery-policy signatures without a previous-policy hash (their payload names it)', () => {
+    expect(() =>
+      validateIdentityDocument({ ...MINIMAL, recovery_policy_signatures: [entry] }),
+    ).toThrow();
+  });
+
+  it('rejects an empty or malformed recovery-policy signature list', () => {
+    const base = { ...MINIMAL, recovery_policy_previous_hash: PREVIOUS_HASH };
+    for (const recovery_policy_signatures of [
+      [],
+      'sig',
+      ['sig'],
+      [{ recovery_key: 'did:plc:abc', signature: 'sig' }],
+      [{ recovery_key: RECOVERY_1_ID }],
+      [{ recovery_key: RECOVERY_1_ID, signature: '' }],
+    ]) {
+      expect(() => validateIdentityDocument({ ...base, recovery_policy_signatures })).toThrow();
+    }
   });
 });
 
@@ -256,6 +339,39 @@ describe('createIdentityDocument / verifyIdentityDocument', () => {
     ).toThrow();
   });
 
+  it('lists recovery keys in the required lexicographic order whatever order they are given in', () => {
+    const doc = createIdentityDocument(
+      { ...input, recovery_keys: [...SORTED_RECOVERY_IDS].reverse() },
+      OWNER.secretKey,
+    );
+    expect(doc.recovery_keys).toEqual(SORTED_RECOVERY_IDS);
+    expect(verifyIdentityDocument(doc)).toBe(true);
+  });
+
+  it('omits an empty recovery_keys array, since unused optional fields should be omitted (identity.md §5.2)', () => {
+    const doc = createIdentityDocument({ ...input, recovery_keys: [] }, OWNER.secretKey);
+    expect('recovery_keys' in doc).toBe(false);
+  });
+
+  it('signs the recovery-policy signatures along with every other field (identity.md §5.2)', () => {
+    const doc = createIdentityDocument(
+      {
+        ...input,
+        recovery_keys: SORTED_RECOVERY_IDS,
+        recovery_policy_previous_hash: PREVIOUS_HASH,
+        recovery_policy_signatures: [{ recovery_key: RECOVERY_1_ID, signature: 'sig...' }],
+      },
+      OWNER.secretKey,
+    );
+    expect(verifyIdentityDocument(doc)).toBe(true);
+    expect(
+      verifyIdentityDocument({
+        ...doc,
+        recovery_policy_signatures: [{ recovery_key: RECOVERY_2_ID, signature: 'sig...' }],
+      }),
+    ).toBe(false);
+  });
+
   it('does not verify after any field is tampered with', () => {
     const doc = createIdentityDocument(input, OWNER.secretKey);
     expect(verifyIdentityDocument({ ...doc, display_name: 'Mallory' })).toBe(false);
@@ -273,13 +389,13 @@ describe('createIdentityDocument / verifyIdentityDocument', () => {
   });
 
   it('cannot verify a non-native identifier with the native check alone', () => {
-    const doc = validateIdentityDocument({ ...MINIMAL, id: 'at://did:plc:abc', signature: 'x' });
+    const doc = validateIdentityDocument({ ...MINIMAL, id: 'did:plc:abc', signature: 'x' });
     expect(verifyIdentityDocument(doc)).toBe(false);
   });
 
   it('uses a caller-supplied verifier for other substrates', () => {
-    const doc = validateIdentityDocument({ ...MINIMAL, id: 'at://did:plc:abc', signature: 'x' });
-    const verify = (_obj: object, signerId: string): boolean => signerId === 'at://did:plc:abc';
+    const doc = validateIdentityDocument({ ...MINIMAL, id: 'did:plc:abc', signature: 'x' });
+    const verify = (_obj: object, signerId: string): boolean => signerId === 'did:plc:abc';
     expect(verifyIdentityDocument(doc, { verify })).toBe(true);
   });
 });

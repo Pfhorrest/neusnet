@@ -161,7 +161,8 @@ const rotation = createStandardRotation(
   next.secretKey,
 );
 verifyKeyRotation(rotation); // => true
-resolveIdentityChain(aliceId, [rotation]); // => { currentId: nextId, chain: [aliceId, nextId] }
+resolveIdentityChain(aliceId, [rotation]);
+// => { currentId: nextId, chain: [aliceId, nextId], authorities: ['standard'] }
 ```
 
 A few things worth knowing:

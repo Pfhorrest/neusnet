@@ -46,6 +46,18 @@ describe('public API (src/index.ts)', () => {
     'resolveSuccessor',
     'validateKeyRotation',
     'verifyKeyRotation',
+    'rotationAuthority',
+    'rotationPayload',
+    'resolveIdentities',
+    'taggedJcsSha256Hex',
+    'normalizeRecoveryPolicy',
+    'recoveryPolicyOf',
+    'recoveryPoliciesEqual',
+    'hashRecoveryPolicy',
+    'recoveryPolicyChangePayload',
+    'signRecoveryPolicyChange',
+    'countRecoveryPolicySignatures',
+    'resolveRecoveryPolicyHistory',
     // metadata
     'validateContentReference',
     'isValidContentReference',
@@ -98,6 +110,8 @@ describe('public API (src/index.ts)', () => {
   it('exports its constants and error class', () => {
     expect(api.NID1_PREFIX).toBe('nid1');
     expect(api.BASE58_ALPHABET).toHaveLength(58);
+    expect(api.EMPTY_RECOVERY_POLICY).toEqual({ recovery_keys: [], recovery_threshold: 0 });
+    expect(api.SHA256_DIGEST_PATTERN.test('sha256:' + '0'.repeat(64))).toBe(true);
     expect(api.CORE_DIMENSIONS).toEqual(['true', 'good', 'important', 'new']);
     expect(new api.UnrecognizedVersionError(2)).toBeInstanceOf(Error);
   });
