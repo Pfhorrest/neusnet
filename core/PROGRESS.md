@@ -84,12 +84,12 @@ its current equivalent · **not started**
 
 ### Reviews and graph (roadmap Phases 3–5)
 
-| Module                                 | Status      | Notes                                                         |
-| -------------------------------------- | ----------- | ------------------------------------------------------------- |
-| Unified review record (reviews.md §2)  | not started | Replaces `ratings/rating-record.ts` and `metadata/post.ts`.   |
-| Category normalization (reviews.md §6) | not started | Replaces `ratings/tags.ts`.                                   |
-| Current-review selection (§2.3–§2.4)   | not started |                                                               |
-| Trust graph and aggregation (§3–§5)    | not started | Replaces `ratings/trust-graph.ts` and `ratings/aggregate.ts`. |
+| Module                                     | Status      | Notes                                                                                                                                                                   |
+| ------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reviews/review-record.ts` (reviews.md §2) | current     | The record, its validation, signing and verification, hash categories for posts, and `review:` identifiers. Replaces `ratings/rating-record.ts` and `metadata/post.ts`. |
+| `reviews/category.ts` (reviews.md §6)      | current     | Root, hash, and canonical ordinary categories; case folding; a user-input normalizer. Replaces `ratings/tags.ts`.                                                       |
+| Current-review selection (§2.3–§2.4)       | not started |                                                                                                                                                                         |
+| Trust graph and aggregation (§3–§5)        | not started | Replaces `ratings/trust-graph.ts` and `ratings/aggregate.ts`.                                                                                                           |
 
 ### Hosting (roadmap Phase 6)
 
@@ -168,6 +168,45 @@ likely to need a spec change are repeated under "Questions" below.
     leave the identity contested do not revoke the credential they rotate
     from.
 
+**Reviews (Phase 3)**
+
+12. **Canonical category form.** reviews.md §6.2 requires NFKC and case
+    folding without giving an order. The code applies NFKC, then full case
+    folding, then NFKC, repeating until the text stops changing, so the
+    result is both normalized and folded. Unlike Unicode's `NFKC_Casefold`,
+    it does not also delete default-ignorable characters: §6.2 lists only
+    NFKC and folding.
+13. **Case folding comes from the runtime.** JavaScript has no case-folding
+    function. `caseFold` derives one from the runtime's case mappings, which
+    come from the same Unicode version as its NFKC and character classes
+    (17.0 on Node.js 26), as §6.3 permits. It was checked against Python's
+    `str.casefold()`, an independent implementation of CaseFolding.txt: for
+    all 281,392 characters of Unicode 13.0, the two give identical canonical
+    forms.
+14. **User-input normalization** (`normalizeCategoryInput`, a client
+    convenience; receivers only validate). Apostrophes and quotation marks
+    are removed (`bob’s` → `bobs`). Invisible default-ignorable characters
+    such as the soft hyphen are removed. Whitespace and punctuation inside
+    the text become hyphens. Punctuation at the very start or end is
+    rejected rather than dropped, because there it is part of a word rather
+    than a boundary between words: `C#` would otherwise become `c`. Symbols
+    and emoji are rejected.
+15. **Unknown fields are rejected** in review records. The signature covers
+    them, and clients could otherwise read the same signed record
+    differently.
+16. **Posts.** A post record with no body is a withdrawal, so its value must
+    be `null`. A post body must not be the empty string. Ratings and tags may
+    carry any body, including an empty one.
+17. **`target_hash`** is `algorithm:hexdigest` in lowercase, with a
+    whole number of bytes. For `sha256` and `blake3`, the two algorithms
+    §2.5 names, the digest must be 64 hex digits. Other algorithm names are
+    accepted.
+18. **User identifiers** (`reviewer`, user targets) are valid `nid1`
+    identifiers or other substrates' non-empty identifiers, the same rule
+    rotation declarations use.
+19. **`body_format`** must be a media type as RFC 9110 §8.3.1 defines it.
+    `createReviewRecord` omits an explicit `text/plain`, as §2.1 recommends.
+
 ## Questions for the specification
 
 1. **IPNS name encoding.** identity.md §5.3 describes the IPNS name as a
@@ -185,19 +224,26 @@ likely to need a spec change are repeated under "Questions" below.
    that established it.
 3. **Merges and loops.** Are interpretations 9 and 10 above what is
    intended, or should the specification define them?
+4. **Punctuation at the edge of a category name.** Applied mechanically,
+   the punctuation examples of reviews.md §6.2 turn `C#` into `c`, giving
+   it a different meaning. The input normalizer here rejects punctuation at
+   the start or end instead (interpretation 14). Should the specification
+   say how to handle it?
+5. **NFKC_Casefold.** Is the canonical category form meant to be Unicode's
+   `NFKC_Casefold`, which also deletes default-ignorable characters, or
+   NFKC with case folding, as written (interpretation 12)? The two differ
+   only for identifiers containing such invisible characters.
 
 ## Next steps
 
 Following the roadmap's sequence:
 
-1. **Phase 3:** the unified review record, category normalization,
-   hash-category generation, and stable review identifiers.
-2. **Phase 4:** identity-aware current-review selection, using
+1. **Phase 4:** identity-aware current-review selection, using
    `resolveIdentities` for canonical identifiers, credential rank, and
    reviewer-role revocation.
-3. **Phase 5:** the new trust graph and α/δ aggregation.
-4. **Phase 6:** linked-identity aggregation over reviews, the review index,
+2. **Phase 5:** the new trust graph and α/δ aggregation.
+3. **Phase 6:** linked-identity aggregation over reviews, the review index,
    and the IPNS path helpers.
-5. **Housekeeping:** add CI that runs the six checks above; apply
+4. **Housekeeping:** add CI that runs the six checks above; apply
    `npm audit fix` to the development dependencies; delete each legacy
    module once its replacement lands.

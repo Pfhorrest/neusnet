@@ -116,6 +116,36 @@ export {
   type ResolvedIdentity,
 } from './identity/identity-resolution.js';
 
+// Reviews (spec/reviews.md)
+export {
+  HASH_CATEGORY_PATTERN,
+  ROOT_CATEGORY,
+  caseFold,
+  isCanonicalCategory,
+  isCategoryIdentifier,
+  isHashCategory,
+  normalizeCategoryInput,
+} from './reviews/category.js';
+export {
+  REVIEW_ID_PATTERN,
+  createPost,
+  createReviewRecord,
+  hashCategory,
+  isValidReviewRecord,
+  reviewId,
+  reviewKind,
+  validateReviewRecord,
+  verifyReviewRecord,
+  type CreatePostInput,
+  type CreateReviewInput,
+  type PostOrigin,
+  type ReviewKind,
+  type ReviewRecord,
+  type ReviewTuple,
+  type TargetType,
+  type VerifyReviewOptions,
+} from './reviews/review-record.js';
+
 // ---------------------------------------------------------------------------
 // Legacy prototype of the earlier protocol (metadata.md and ratings.md, both
 // since replaced by spec/reviews.md and spec/hosting.md). Kept exported only
