@@ -145,6 +145,17 @@ export {
   type TargetType,
   type VerifyReviewOptions,
 } from './reviews/review-record.js';
+export {
+  formsRatingTriangle,
+  reviewState,
+  selectCurrentReviews,
+  shareableRecords,
+  type CurrentReview,
+  type ReviewSelection,
+  type ReviewState,
+  type RevokedReviewRecord,
+  type SelectCurrentReviewsInput,
+} from './reviews/current-review.js';
 
 // ---------------------------------------------------------------------------
 // Legacy prototype of the earlier protocol (metadata.md and ratings.md, both

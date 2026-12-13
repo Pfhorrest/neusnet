@@ -49,6 +49,26 @@ Notes:
 - There is no CI configuration (`.github/workflows/` does not exist). The
   results above are local runs, not an automated CI result.
 
+### After roadmap Phases 2–4
+
+Measured on 2026-12-13 on branch `implement-current-spec`, with the same
+tools, after the commits that implement Phases 2–4:
+
+| Command                 | Result                                                           |
+| ----------------------- | ---------------------------------------------------------------- |
+| `npm test`              | 30 test files, **945 tests passed**                              |
+| `npm run typecheck`     | clean                                                            |
+| `npm run lint`          | clean                                                            |
+| `npm run format:check`  | clean                                                            |
+| `npm run test:coverage` | statements 98.99%, branches 97.01%, functions 100%, lines 99.42% |
+| `npm run build`         | clean                                                            |
+
+Where Phase 2 deliberately changed identity behavior to match the current
+specification, the tests that pinned the old behavior were updated: the
+avatar format, recovery-key order, and rotation declarations (whose tests
+were rewritten). One README example gained the new `authorities` field in
+its expected output. The other legacy tests pass unchanged.
+
 ---
 
 ## Module status against the current specifications
@@ -84,12 +104,12 @@ its current equivalent · **not started**
 
 ### Reviews and graph (roadmap Phases 3–5)
 
-| Module                                     | Status      | Notes                                                                                                                                                                   |
-| ------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reviews/review-record.ts` (reviews.md §2) | current     | The record, its validation, signing and verification, hash categories for posts, and `review:` identifiers. Replaces `ratings/rating-record.ts` and `metadata/post.ts`. |
-| `reviews/category.ts` (reviews.md §6)      | current     | Root, hash, and canonical ordinary categories; case folding; a user-input normalizer. Replaces `ratings/tags.ts`.                                                       |
-| Current-review selection (§2.3–§2.4)       | not started |                                                                                                                                                                         |
-| Trust graph and aggregation (§3–§5)        | not started | Replaces `ratings/trust-graph.ts` and `ratings/aggregate.ts`.                                                                                                           |
+| Module                                             | Status      | Notes                                                                                                                                                                   |
+| -------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reviews/review-record.ts` (reviews.md §2)         | current     | The record, its validation, signing and verification, hash categories for posts, and `review:` identifiers. Replaces `ratings/rating-record.ts` and `metadata/post.ts`. |
+| `reviews/category.ts` (reviews.md §6)              | current     | Root, hash, and canonical ordinary categories; case folding; a user-input normalizer. Replaces `ratings/tags.ts`.                                                       |
+| `reviews/current-review.ts` (reviews.md §2.3–§2.4) | current     | The current record of each logical review, by credential precedence, recovery revocation, and timestamp; the records safe to share.                                     |
+| Trust graph and aggregation (§3–§5)                | not started | Replaces `ratings/trust-graph.ts` and `ratings/aggregate.ts`.                                                                                                           |
 
 ### Hosting (roadmap Phase 6)
 
@@ -207,6 +227,25 @@ likely to need a spec change are repeated under "Questions" below.
 19. **`body_format`** must be a media type as RFC 9110 §8.3.1 defines it.
     `createReviewRecord` omits an explicit `text/plain`, as §2.1 recommends.
 
+**Current-review selection (Phase 4)**
+
+20. **Equal timestamps.** Between records of one credential with the same
+    timestamp, the record encountered first (earlier in the input) stays
+    current, as §2.3 allows. This is the only case where the input order
+    affects the result.
+21. **Revoked records.** A record signed by a credential that a recovery
+    rotation revoked is never current. It is reported as `represented` when
+    an eligible credential has a current record for the same logical
+    review, which is when identity.md §6.5 says not to notify the user
+    about it.
+22. **Sharing.** `shareableRecords` returns the current record of each
+    logical review if it is public, and nothing else: not superseded
+    records and not revoked ones.
+23. **Verification is the caller's.** `selectCurrentReviews` expects
+    records that have already passed `validateReviewRecord` and
+    `verifyReviewRecord`, since a client checks each record once, on
+    arrival.
+
 ## Questions for the specification
 
 1. **IPNS name encoding.** identity.md §5.3 describes the IPNS name as a
@@ -238,12 +277,11 @@ likely to need a spec change are repeated under "Questions" below.
 
 Following the roadmap's sequence:
 
-1. **Phase 4:** identity-aware current-review selection, using
-   `resolveIdentities` for canonical identifiers, credential rank, and
-   reviewer-role revocation.
-2. **Phase 5:** the new trust graph and α/δ aggregation.
-3. **Phase 6:** linked-identity aggregation over reviews, the review index,
+1. **Phase 5:** the new trust graph and α/δ aggregation, built on the
+   current reviews that `selectCurrentReviews` returns: the four inference
+   rules, the virtual root reviewer, derivations, and aggregation.
+2. **Phase 6:** linked-identity aggregation over reviews, the review index,
    and the IPNS path helpers.
-4. **Housekeeping:** add CI that runs the six checks above; apply
+3. **Housekeeping:** add CI that runs the six checks above; apply
    `npm audit fix` to the development dependencies; delete each legacy
    module once its replacement lands.

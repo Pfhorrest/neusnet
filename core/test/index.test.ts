@@ -72,6 +72,10 @@ describe('public API (src/index.ts)', () => {
     'reviewKind',
     'validateReviewRecord',
     'verifyReviewRecord',
+    'formsRatingTriangle',
+    'reviewState',
+    'selectCurrentReviews',
+    'shareableRecords',
     // metadata
     'validateContentReference',
     'isValidContentReference',
