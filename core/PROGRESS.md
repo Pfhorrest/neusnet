@@ -330,8 +330,8 @@ a spec change are repeated under "Questions" below.
 
 ## Questions for the specification
 
-Forrest answered questions 1–5 on 2026-12-14. Each entry records the
-question and the decision.
+Forrest answered questions 1–5 on 2026-12-14; each of those entries records
+the question and the decision. Question 6 is new and still open.
 
 1. **IPNS name encoding. Resolved: the specification was wrong.**
    identity.md §5.3 described the IPNS name as a base32 SHA-256 multihash,
@@ -363,6 +363,13 @@ question and the decision.
    §2.3 and §5), for both validation and input normalization. reviews.md
    §6.2 now specifies it (interpretation 12), and the tests cover the full
    Unicode 17.0 case-folding and NFKC_Casefold data (interpretation 13).
+6. **Recovery rotations that lead each way.** In a rare history, recovery
+   rotations lead in both directions between two parts of it, so neither
+   part's chain can be known before the other's, and the specification
+   allows more than one consistent reading. The resolver picks one
+   deterministically and never merges two chains (interpretation 24, last
+   point). Since every client must resolve identities alike, should
+   identity.md §6.1 state a rule for this case?
 
 ## Next steps
 
