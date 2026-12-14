@@ -4,11 +4,12 @@
  * network, storage, or UI.
  *
  * Modules are grouped by the layer of the specification they implement:
- * encoding and canonicalization (the byte-level plumbing) and identity
- * (spec/identity.md). The post-metadata, ratings, and hosting exports at the
- * end are a legacy prototype of the earlier protocol, kept only until their
- * replacements from spec/reviews.md and spec/hosting.md land (see
- * PROGRESS.md, "Legacy modules").
+ * encoding and canonicalization (the byte-level plumbing), identity
+ * (spec/identity.md), and reviews with the trust graph and aggregate
+ * ratings built from them (spec/reviews.md). The post-metadata, ratings,
+ * and hosting exports at the end are a legacy prototype of the earlier
+ * protocol, kept only until their replacements from spec/reviews.md and
+ * spec/hosting.md land (see PROGRESS.md, "Legacy modules").
  */
 
 // Encoding and canonicalization
@@ -159,6 +160,62 @@ export {
   type RevokedReviewRecord,
   type SelectCurrentReviewsInput,
 } from './reviews/current-review.js';
+
+// Trust graph and aggregate ratings (spec/reviews.md §3–§5)
+export {
+  ROOT_REVIEWER,
+  entityKey,
+  graphUser,
+  knownParticipants,
+  reviewPremises,
+  rootReviewerPremises,
+  sameEntity,
+  triangleKey,
+  type GraphEntity,
+  type GraphParticipants,
+  type GraphUser,
+  type Premise,
+  type RatingTriangle,
+  type ReviewPremise,
+  type RootReviewerInput,
+  type RootReviewerPremise,
+} from './graph/triangle.js';
+export {
+  inferCategoryAffinity,
+  inferThroughCategory,
+  inferThroughUser,
+  inferUserAffinity,
+  inferences,
+  type Inference,
+  type InferenceRule,
+} from './graph/inference.js';
+export {
+  buildLocalReviewGraph,
+  buildReviewGraph,
+  type LocalReviewGraphInput,
+  type ReviewGraph,
+} from './graph/review-graph.js';
+export {
+  countDerivations,
+  derivationsOf,
+  distanceLayers,
+  type Derivation,
+  type DerivationCount,
+  type DerivationLimits,
+  type DerivationSearchLimits,
+  type DistanceLayer,
+  type InferenceDerivation,
+  type PremiseDerivation,
+} from './graph/derivation.js';
+export {
+  aggregateLayers,
+  evaluateRating,
+  passesThreshold,
+  type AggregationSettings,
+  type EvaluationSettings,
+  type RatingEvaluation,
+  type ThresholdComparison,
+} from './graph/aggregate.js';
 
 // ---------------------------------------------------------------------------
 // Legacy prototype of the earlier protocol (metadata.md and ratings.md, both

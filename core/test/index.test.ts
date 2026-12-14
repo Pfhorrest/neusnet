@@ -77,6 +77,27 @@ describe('public API (src/index.ts)', () => {
     'reviewState',
     'selectCurrentReviews',
     'shareableRecords',
+    // trust graph
+    'entityKey',
+    'graphUser',
+    'knownParticipants',
+    'reviewPremises',
+    'rootReviewerPremises',
+    'sameEntity',
+    'triangleKey',
+    'inferCategoryAffinity',
+    'inferThroughCategory',
+    'inferThroughUser',
+    'inferUserAffinity',
+    'inferences',
+    'buildLocalReviewGraph',
+    'buildReviewGraph',
+    'countDerivations',
+    'derivationsOf',
+    'distanceLayers',
+    'aggregateLayers',
+    'evaluateRating',
+    'passesThreshold',
     // metadata
     'validateContentReference',
     'isValidContentReference',
@@ -137,5 +158,6 @@ describe('public API (src/index.ts)', () => {
     expect(api.CORE_DIMENSIONS).toEqual(['true', 'good', 'important', 'new']);
     expect(new api.UnrecognizedVersionError(2)).toBeInstanceOf(Error);
     expect(new api.CategoryInputError('symbol', 'C++', '+', 'message')).toBeInstanceOf(Error);
+    expect(api.ROOT_REVIEWER).toEqual({ kind: 'root-reviewer' });
   });
 });
