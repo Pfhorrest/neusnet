@@ -69,6 +69,27 @@ avatar format, recovery-key order, and rotation declarations (whose tests
 were rewritten). One README example gained the new `authorities` field in
 its expected output. The other legacy tests pass unchanged.
 
+### After Forrest's review fixes
+
+Measured on 2026-12-14 on branch `implement-current-spec` at commit
+`4fc5a2d`, with the same tools, after the commits that address Forrest's
+review of Phases 0–4:
+
+| Command                 | Result                                                           |
+| ----------------------- | ---------------------------------------------------------------- |
+| `npm test`              | 30 test files, **997 tests passed**                              |
+| `npm run typecheck`     | clean                                                            |
+| `npm run lint`          | clean                                                            |
+| `npm run format:check`  | clean                                                            |
+| `npm run test:coverage` | statements 99.11%, branches 97.34%, functions 100%, lines 99.45% |
+| `npm run build`         | clean                                                            |
+
+The 52 new tests cover the identity resolver fix (interpretation 24) and
+NFKC_Casefold (interpretations 12–14); five of them visit every code point.
+The two lines of `reviews/category.ts` that no test reaches are safety
+checks: they throw if normalization ever fails to settle or yields a name
+that is not canonical.
+
 ---
 
 ## Module status against the current specifications
