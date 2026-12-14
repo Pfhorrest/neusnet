@@ -4,7 +4,7 @@
 
 The name combines "new" with "Usenet" and is pronounced "news net" — evoking both the platform that inspired it and what it aspires to become.
 
-> **Project status:** The project does not yet include a complete client or a functioning interoperable network. The core is not production-ready: an early, test-driven TypeScript reference implementation of core protocol primitives lives in [`core/`](core/), but the specifications detailed in [`spec/`](spec/) have undergone a substantial redesign that the existing implementation does not yet reflect. See [`DEVELOPMENT-ROADMAP.md`](DEVELOPMENT-ROADMAP.md) for next steps.
+> **Project status:** The protocol specifications are established, and implementation against them is underway. The TypeScript core now includes the native identity and recovery foundation, unified signed review records, category normalization, and identity-aware current-review selection. The trust graph and aggregation engine are the next major implementation milestone. Neusnet does not yet include a complete client or functioning interoperable network. See [`DEVELOPMENT-ROADMAP.md`](DEVELOPMENT-ROADMAP.md) for current status and next steps.
 
 ---
 
@@ -291,9 +291,13 @@ Recommended (non-mandatory) client behaviors and interface patterns — includin
 
 ## Project Status and How to Get Involved
 
-The [`core/`](core/) directory contains an early TypeScript reference implementation covering identity, signing, canonicalization, tags, post metadata, rating records, trust-graph calculations, and related utilities. It currently reflects an earlier version of the protocol and has not yet been updated to implement the unified review model described in [`spec/reviews.md`](spec/reviews.md). [`core/PROGRESS.md`](core/PROGRESS.md) records the implementation's existing scope and status.
+The [`core/`](core/) directory contains a TypeScript reference implementation of the foundational parts of the current protocol. Its implemented modules include native Ed25519 identities and signing, identity documents and recovery-policy handling, key rotation and identity resolution, the unified signed review format, category normalization, and identity-aware selection of current reviews.
 
-The next broad priorities are to review and stabilize the specifications and core implementation, update the reference implementation to match the unified review model, build the networking, storage, and client components, and validate the design through integration and adversarial testing. Integrations with existing social clients and hosting projects remain a potential adoption path, not a completed capability.
+The work implementing these foundations has been merged into `main`. The next major milestone is the new trust graph and aggregation engine, including the four inference rules, virtual root reviewer, derivation model, and α/δ aggregation. Some targeted identity and category-normalization corrections and associated specification clarifications also remain in progress.
+
+The core is a pure-logic library, not a complete Neusnet node or application. It does not yet provide the new trust-graph implementation, a complete local client or persistent storage layer, peer synchronization, or a functioning interoperable network. The linked-identity and hosting components also still need to be adapted to the current review model.
+
+[`core/PROGRESS.md`](core/PROGRESS.md) tracks implementation status at the module level, including verification results and outstanding work. [`DEVELOPMENT-ROADMAP.md`](DEVELOPMENT-ROADMAP.md) describes the broader development sequence and the current state of each milestone.
 
 If any of this resonates with you — whether you're interested in the philosophy, cryptography, distributed-systems engineering, client UX, testing, or just want to argue about the design — contributions and discussion are welcome.
 
