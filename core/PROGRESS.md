@@ -104,12 +104,12 @@ its current equivalent · **not started**
 
 ### Reviews and graph (roadmap Phases 3–5)
 
-| Module                                             | Status      | Notes                                                                                                                                                                   |
-| -------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reviews/review-record.ts` (reviews.md §2)         | current     | The record, its validation, signing and verification, hash categories for posts, and `review:` identifiers. Replaces `ratings/rating-record.ts` and `metadata/post.ts`. |
-| `reviews/category.ts` (reviews.md §6)              | current     | Root, hash, and canonical ordinary categories; case folding; a user-input normalizer. Replaces `ratings/tags.ts`.                                                       |
-| `reviews/current-review.ts` (reviews.md §2.3–§2.4) | current     | The current record of each logical review, by credential precedence, recovery revocation, and timestamp; the records safe to share.                                     |
-| Trust graph and aggregation (§3–§5)                | not started | Replaces `ratings/trust-graph.ts` and `ratings/aggregate.ts`.                                                                                                           |
+| Module                                             | Status      | Notes                                                                                                                                                                                                                           |
+| -------------------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reviews/review-record.ts` (reviews.md §2)         | current     | The record, its validation, signing and verification, hash categories for posts, and `review:` identifiers. Replaces `ratings/rating-record.ts` and `metadata/post.ts`.                                                         |
+| `reviews/category.ts` (reviews.md §6)              | current     | Root, hash, and canonical ordinary categories in NFKC_Casefold form; full case folding; a user-input normalizer whose errors suggest spelled-out names. Tested against the Unicode 17.0 data files. Replaces `ratings/tags.ts`. |
+| `reviews/current-review.ts` (reviews.md §2.3–§2.4) | current     | The current record of each logical review, by credential precedence, recovery revocation, and timestamp; the records safe to share.                                                                                             |
+| Trust graph and aggregation (§3–§5)                | not started | Replaces `ratings/trust-graph.ts` and `ratings/aggregate.ts`.                                                                                                                                                                   |
 
 ### Hosting (roadmap Phase 6)
 
@@ -194,27 +194,43 @@ a spec change are repeated under "Questions" below.
 
 **Reviews (Phase 3)**
 
-12. **Canonical category form.** reviews.md §6.2 requires NFKC and case
-    folding without giving an order. The code applies NFKC, then full case
-    folding, then NFKC, repeating until the text stops changing, so the
-    result is both normalized and folded. Unlike Unicode's `NFKC_Casefold`,
-    it does not also delete default-ignorable characters: §6.2 lists only
-    NFKC and folding.
-13. **Case folding comes from the runtime.** JavaScript has no case-folding
-    function. `caseFold` derives one from the runtime's case mappings, which
-    come from the same Unicode version as its NFKC and character classes
-    (17.0 on Node.js 26), as §6.3 permits. It was checked against Python's
-    `str.casefold()`, an independent implementation of CaseFolding.txt: for
-    all 281,392 characters of Unicode 13.0, the two give identical canonical
-    forms.
+12. **Canonical category form. Settled by Forrest (question 5); now in
+    reviews.md §6.2.** A canonical identifier is unchanged by Unicode's
+    NFKC_Casefold, applied as `toNFKC_Casefold(NFD(X))`, the form that
+    identifier caseless matching uses (Unicode §3.13). `nfkcCasefold`
+    implements it; applying NFD first gives canonically equivalent inputs
+    the same result. Unlike the earlier NFKC with case folding,
+    NFKC_Casefold removes default-ignorable characters. The earlier code
+    accepted 265 such invisible characters in canonical identifiers, among
+    them variation selectors and the Hangul fillers (which are letters); it
+    now rejects them, and the input normalizer removes them.
+13. **Unicode data comes from the runtime and is tested against the Unicode
+    17.0 data files.** JavaScript has no case-folding or NFKC_Casefold
+    function. `caseFold` and `nfkcCasefold` derive them from the runtime's
+    case mappings, NFKC, and character properties, which all come from one
+    Unicode version (17.0 on Node.js 26), as §6.3 permits. For every code
+    point, the tests compare them with the official tables in
+    `test/fixtures/unicode/` (the C and F entries of CaseFolding.txt and the
+    NFKC_Casefold property of DerivedNormalizationProps.txt, Unicode 17.0.0)
+    and with the runtime's own Changes_When_Casefolded,
+    Changes_When_NFKC_Casefolded, and case-insensitive matching data. Both
+    match exactly. The table comparison runs when the runtime's Unicode
+    version is 17.0; on other versions it is skipped and the runtime
+    comparisons still run. This replaces a one-off comparison with Python's
+    Unicode 13.0 `str.casefold()`. The new tests found that the earlier
+    `caseFold` left 24 letters, such as ΐ (U+0390) and ǰ (U+01F0), composed
+    where CaseFolding.txt decomposes them. No canonical form was affected,
+    because NFKC recombines them.
 14. **User-input normalization** (`normalizeCategoryInput`, a client
-    convenience; receivers only validate). Apostrophes and quotation marks
-    are removed (`bob’s` → `bobs`). Invisible default-ignorable characters
-    such as the soft hyphen are removed. Whitespace and punctuation inside
-    the text become hyphens. Punctuation at the very start or end is
-    rejected rather than dropped, because there it is part of a word rather
-    than a boundary between words: `C#` would otherwise become `c`. Symbols
-    and emoji are rejected.
+    convenience; receivers only validate). **Settled by Forrest (question
+    4); now in reviews.md §6.2.** Apostrophes and quotation marks are
+    removed (`bob’s` → `bobs`). Whitespace and punctuation inside the text
+    become hyphens. Punctuation at the very start or end is rejected rather
+    than dropped, because there it is part of the name rather than a
+    boundary between words: `C#` would otherwise become `c`. Symbols and
+    emoji are rejected. The error, a `CategoryInputError`, names the problem
+    and the offending character, and its message suggests spelled-out names
+    such as `c-sharp`, `c-plus-plus`, and `dot-net`.
 15. **Unknown fields are rejected** in review records. The signature covers
     them, and clients could otherwise read the same signed record
     differently.
@@ -315,15 +331,17 @@ question and the decision.
 3. **Merges and loops. Resolved: keep interpretations 9 and 10.**
    identity.md §6.1 now states both. Forrest also found the resolver bug
    that interpretation 24 fixes.
-4. **Punctuation at the edge of a category name.** Applied mechanically,
-   the punctuation examples of reviews.md §6.2 turn `C#` into `c`, giving
-   it a different meaning. The input normalizer here rejects punctuation at
-   the start or end instead (interpretation 14). Should the specification
-   say how to handle it?
-5. **NFKC_Casefold.** Is the canonical category form meant to be Unicode's
-   `NFKC_Casefold`, which also deletes default-ignorable characters, or
-   NFKC with case folding, as written (interpretation 12)? The two differ
-   only for identifiers containing such invisible characters.
+4. **Punctuation at the edge of a category name. Resolved: reject it, with
+   helpful errors.** Applied mechanically, the punctuation examples of
+   reviews.md §6.2 turned `C#` into `c`. Forrest agreed with rejecting
+   punctuation at the start or end (interpretation 14) and asked for error
+   text that suggests names such as `c-sharp` and `c-plus-plus`. reviews.md
+   §6.2 now says so and gives examples.
+5. **NFKC_Casefold. Resolved: use Unicode's NFKC_Casefold.** Forrest chose
+   NFKC_Casefold, which also removes default-ignorable characters (UAX #31
+   §2.3 and §5), for both validation and input normalization. reviews.md
+   §6.2 now specifies it (interpretation 12), and the tests cover the full
+   Unicode 17.0 case-folding and NFKC_Casefold data (interpretation 13).
 
 ## Next steps
 

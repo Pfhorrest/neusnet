@@ -118,13 +118,16 @@ export {
 
 // Reviews (spec/reviews.md)
 export {
+  CategoryInputError,
   HASH_CATEGORY_PATTERN,
   ROOT_CATEGORY,
   caseFold,
   isCanonicalCategory,
   isCategoryIdentifier,
   isHashCategory,
+  nfkcCasefold,
   normalizeCategoryInput,
+  type CategoryInputProblem,
 } from './reviews/category.js';
 export {
   REVIEW_ID_PATTERN,

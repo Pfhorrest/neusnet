@@ -1331,17 +1331,20 @@ Hash categories are not ordinary user-facing topic categories. Clients should no
 
 An ordinary canonical category identifier:
 
-- Uses Unicode NFKC normalization.
-- Uses locale-independent Unicode case folding.
+- Is unchanged by Unicode's NFKC_Casefold transformation, described below.
 - Uses hyphens to separate words.
 - Contains only Unicode letters, numbers, combining marks, and hyphens.
 - Has no leading or trailing hyphen.
 - Has no consecutive hyphens.
 - Is not empty.
 
+NFKC_Casefold is the transformation Unicode defines for comparing identifiers without regard to case or compatibility variants. It applies NFKC normalization and full, locale-independent case folding, and it removes default-ignorable code points, such as the soft hyphen, the zero-width joiner, and variation selectors, which are invisible or do not change how text looks (see UAX #31, Sections 2.3 and 5). The canonical form of a string X is toNFKC_Casefold(NFD(X)), as in the definition of identifier caseless matching in the Unicode Standard, Section 3.13, "Default Case Algorithms": each character of the NFD form of X is replaced by its NFKC_Casefold mapping (the `NFKC_CF` property in `DerivedNormalizationProps.txt` of the Unicode Character Database), and the result is normalized to NFC. An identifier is canonical only if it equals its canonical form. Clients use the same transformation to normalize user input; they must not substitute another combination of normalization and case folding.
+
 Whitespace runs in user input are normalized to a single hyphen. Consecutive hyphens are collapsed, and leading or trailing hyphens are removed. If nonempty user input becomes empty after normalization (for example, because it consists only of whitespace, hyphens, or punctuation that the client removes), it must be rejected rather than interpreted as the root category. The root category is selected only when the user intentionally supplies or selects the empty identifier.
 
 Punctuation, symbols, and emoji are not permitted in ordinary canonical category identifiers. Clients may offer user-facing normalization of punctuation where the intended word boundaries are clear, but must not silently assign arbitrary semantic meaning to punctuation.
+
+Punctuation at the start or end of the input, as in `C#`, `.NET`, or `Yahoo!`, does not separate words; it is part of the name. Clients must not silently drop it or turn it into a hyphen, which would make `C#` the unrelated category `c`. They should reject such input and suggest removing the punctuation or spelling the name out in words, such as `c-sharp` for `C#`, `c-plus-plus` for `C++` (where `+` is a symbol, which is never permitted), or `dot-net` for `.NET`. Quotation marks and apostrophes are the exception: clients may remove them wherever they appear, as in the `bobs-burgers` example below.
 
 Examples of intended normalization include:
 
@@ -1353,6 +1356,16 @@ Examples of intended normalization include:
 | `bob’s burgers` | `bobs-burgers` |
 | `will.i.am` | `will-i-am` |
 | `bits&bobs` | `bits-bobs` |
+| `Straße` | `strasse` |
+| `ﬁsh` | `fish` |
+
+Examples of input that clients should reject, and names they might suggest instead:
+
+| Input | Problem | Suggestion |
+|---|---|---|
+| `C#` | punctuation at the end | `c-sharp` |
+| `C++` | symbols | `c-plus-plus` |
+| `.NET` | punctuation at the start | `dot-net` |
 
 The empty string is valid only as the root category identifier. An ordinary category identifier that cannot be normalized to a valid canonical form must be rejected.
 
@@ -1360,7 +1373,7 @@ The hash-category namespace is exactly the reserved `#` prefix followed by the h
 
 ### 6.3 Unicode Version Compatibility
 
-Category normalization depends on Unicode normalization and case-folding data. The protocol does not include a Unicode-version field in individual review records.
+Category normalization depends on Unicode data: NFKC_Casefold uses the normalization, case-folding, and default-ignorable data of a particular Unicode version. The protocol does not include a Unicode-version field in individual review records.
 
 Clients must validate ordinary category identifiers using a Unicode version they support. A client may accept an identifier if it can establish that the identifier is canonical under a supported version.
 
