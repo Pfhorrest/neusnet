@@ -15,7 +15,7 @@ The previous version of this file described the legacy prototype (separate
 rating records, post metadata, version chains, endorsement lists). It is
 preserved in Git history: `git show ff45700:core/PROGRESS.md`.
 
-**Last updated:** 2026-12-13
+**Last updated:** 2026-12-14
 
 ---
 
@@ -88,7 +88,7 @@ its current equivalent · **not started**
 | `encoding/base36.ts`                | current | IPNS-name presentation.                                                                           |
 | `identity/keypair.ts`               | current | Ed25519 keypairs and `nid1` identifiers (identity.md §2–§3).                                      |
 | `identity/signing.ts`               | current | JCS-over-everything-but-`signature` signing and verification (identity.md §4).                    |
-| `identity/ipns.ts`                  | partial | Name derivation is reusable; path helpers still use `endorsements.json` (Phase 6).                |
+| `identity/ipns.ts`                  | partial | Name derivation matches identity.md §5.3; path helpers still use `endorsements.json` (Phase 6).   |
 | `canonicalization/tagged-digest.ts` | current | Domain-separated SHA-256 over JCS (`tag \0 JCS(value)`), shared by every digest the specs define. |
 
 ### Identity (roadmap Phase 2)
@@ -143,8 +143,10 @@ current equivalent (roadmap §3). Remove them once their replacements land.
 ## Interpretations
 
 Where the specifications leave a detail open, the code chooses as follows.
-Each is worth confirming with the specification's author; the ones most
-likely to need a spec change are repeated under "Questions" below.
+Forrest reviewed interpretations 1–23 on 2026-12-14 and accepted them all;
+where the review changed the specification or the code, the entry says so.
+Later interpretations still await review, and the ones most likely to need
+a spec change are repeated under "Questions" below.
 
 **Identity (Phase 2)**
 
@@ -169,20 +171,22 @@ likely to need a spec change are repeated under "Questions" below.
    validation rejects a document that has the first without the second.
 7. **Standard rotations carry `"recovery_policy": null` explicitly**, so the
    signed payload has the same fields in both forms.
-8. **No memory of earlier acceptance.** §6.1 says a retired credential cannot
-   start a competing branch once its successor "has been accepted". The
-   resolver keeps no record of what was accepted earlier, so a later
-   competing standard rotation makes the identity contested (rule 4). A
-   client that persists accepted state can apply the stricter rule on top.
+8. **No memory of earlier acceptance.** The resolver keeps no record of
+   what was accepted earlier, so a later competing standard rotation makes
+   the identity contested (rule 4). Forrest adopted this: identity.md §6.1
+   now says resolution depends only on the declarations a client currently
+   knows, and no longer says a retired credential cannot start a competing
+   branch once its successor "has been accepted".
 9. **Merges.** If two identities' chains both rotate into the same
    credential, it joins neither. Both chains stop there (`sharedSuccessor`),
-   and the credential starts an identity of its own. The specification does
-   not define merges.
+   and the credential starts an identity of its own. Now stated in
+   identity.md §6.1, "Merges and loops".
 10. **Loops.** A chain that leads into a loop is followed until it would
-    repeat a credential, as §6.1 says. A loop that no chain leads into, or
-    that several chains lead into, joins none of them, and each of its
-    credentials stands alone (`cyclic`): such a loop has no earliest
-    credential to be canonical.
+    repeat a credential, as §6.1 says. A loop of standard rotations that no
+    chain leads into, or that several chains lead into, joins none of them,
+    and each of its credentials stands alone (`cyclic`): such a loop has no
+    earliest credential to be canonical. Now stated in identity.md §6.1,
+    "Merges and loops". For loops that recovery rotations close, see 24.
 11. **A contested recovery revokes nothing.** Reviewer-role revocation (§6.5)
     applies once a recovery rotation is accepted. Recovery rotations that
     leave the identity contested do not revoke the credential they rotate
@@ -246,23 +250,71 @@ likely to need a spec change are repeated under "Questions" below.
     `verifyReviewRecord`, since a client checks each record once, on
     arrival.
 
+**Identity, after Forrest's review**
+
+24. **A recovery rotation is judged in the chain that reaches it.** Its
+    authority is the policy of the chain that reaches its old credential,
+    and its digest names that chain's canonical identity (identity.md §6.2,
+    §6.3), so `resolveIdentities` judges it only once that chain is known.
+    This fixes the bug Forrest found: before, a recovery rotation whose new
+    credential had signed it took part in loop detection even if no policy
+    authorized it, so B → A (standard) and an unauthorized A → B (recovery)
+    made both credentials `cyclic`. Now only declarations judged valid
+    extend a chain, contest it, or close a loop. In detail:
+    - A recovery rotation is ignored outright, like one with a bad
+      signature, unless it could ever be authorized: its digest must be a
+      nonempty policy that a verified document of its old credential, or
+      of a credential before it, declares, hashed for one of those
+      credentials, and a quorum of that policy's keys must have signed it.
+      A rotation that fails this can therefore never affect the result.
+    - Otherwise the credential it leads to waits until it is judged, so
+      that an accepted recovery extends the chain. The exception is a
+      credential that leads back to the rotation's old credential by
+      standard rotations, where waiting would never end: it is placed
+      first, and if the rotation is accepted later, the chain stops there,
+      `cyclic`. So B → A (standard) with an authorized A → B (recovery)
+      gives the one chain B → A, `cyclic`, with B canonical, rather than
+      two separate `cyclic` credentials as for a loop of standard
+      rotations: the recovery rotation is only authorized for canonical
+      identity B.
+    - In the rare history where recovery rotations lead each way between
+      parts of it, so that no part can be judged first, the resolver
+      places the credentials that no standard rotation within that part of
+      the history leads into, preferring those a chain already leads into.
+      Such a history has more than one consistent reading. This choice is
+      deterministic and never merges two chains, but the specification
+      does not state it.
+
+    Tests: the regression case, its authorized counterpart, and 40 random
+    histories checked for order independence and for being unaffected by
+    a recovery rotation that no policy authorizes. A one-off run of 3,000
+    random histories also passed both checks, and its histories without
+    recovery rotations resolved exactly as before the fix.
+
 ## Questions for the specification
 
-1. **IPNS name encoding.** identity.md §5.3 describes the IPNS name as a
-   base32 SHA-256 multihash. libp2p, and `deriveIpnsName` here, use the
-   _identity_ multihash of the Ed25519 public key, conventionally written in
-   base36 (`k51qzi5uqu5d…`). Which is intended?
-2. **The empty recovery policy can let a key thief win, not just contest.**
-   §6.2 already notes that a compromised primary credential can establish a
-   recovery policy while the policy is empty. Combined with rule 1 of §6.1,
-   the thief can do more than contest the identity: they can register their
-   own recovery keys under the stolen credential and issue a recovery
-   rotation, which outranks the owner's standard rotation away from that
-   credential. Is that intended? One alternative: a policy established from
-   the empty state cannot authorize a recovery rotation of the credential
-   that established it.
-3. **Merges and loops.** Are interpretations 9 and 10 above what is
-   intended, or should the specification define them?
+Forrest answered questions 1–5 on 2026-12-14. Each entry records the
+question and the decision.
+
+1. **IPNS name encoding. Resolved: the specification was wrong.**
+   identity.md §5.3 described the IPNS name as a base32 SHA-256 multihash,
+   while libp2p, and `deriveIpnsName` here, use the _identity_ multihash of
+   the Ed25519 public key, written in base36 (`k51qzi5uqu5d…`). §5.3 now
+   follows the IPNS Record and Protocol specification (§3): the libp2p
+   `PublicKey` protobuf, inlined in an identity multihash, in a CIDv1 with
+   the `libp2p-key` multicodec, in base36. It also gives the existing test
+   vector as a worked example, recomputed independently in Python.
+2. **The empty recovery policy can let a key thief win, not just contest.
+   Resolved: intended.** While an identity's recovery policy is empty, the
+   holder of its primary key can register recovery keys and use them to
+   issue a recovery rotation, which outranks the owner's standard rotation.
+   Forrest accepts this as the consequence of having no recovery keys, like
+   an account without a password, and declined the suggested restriction.
+   identity.md §6.2 now says so, and `client-recommendations.md` asks
+   clients to warn users who have no recovery keys. The code is unchanged.
+3. **Merges and loops. Resolved: keep interpretations 9 and 10.**
+   identity.md §6.1 now states both. Forrest also found the resolver bug
+   that interpretation 24 fixes.
 4. **Punctuation at the edge of a category name.** Applied mechanically,
    the punctuation examples of reviews.md §6.2 turn `C#` into `c`, giving
    it a different meaning. The input normalizer here rejects punctuation at

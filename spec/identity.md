@@ -359,12 +359,15 @@ For a native Neusnet user identifier (`nid1...`), the address of that user's ide
 
 **Step 1 — Derive the IPNS name from the keypair**
 
-1. Take the 32-byte Ed25519 public key.
-2. Encode it as a `PublicKey` protobuf (key type `Ed25519`, data equal to the 32 public-key bytes).
-3. Compute the SHA-256 multihash of the protobuf encoding.
-4. Encode the result as a CIDv1 with codec `libp2p-key` and base32 encoding.
+The IPNS name is the standard name of an Ed25519 key, as §3 of the [IPNS Record and Protocol specification](https://specs.ipfs.tech/ipns/ipns-record/) defines it:
 
-This produces the user's IPNS name — the `k51qzi5...`-style identifier seen in examples throughout these documents. This is the native IPFS/IPNS derivation for Ed25519 keypairs, compatible with standard IPFS tooling.
+1. Take the 32-byte Ed25519 public key.
+2. Serialize it as a libp2p `PublicKey` protobuf message, with key type `Ed25519` (`1`) and data equal to the 32 public-key bytes. The result is 36 bytes: `08 01 12 20` followed by the key.
+3. Wrap the serialized key, unhashed, in an `identity` multihash (code `0x00`, length `36`). A public key this small is inlined in the name rather than hashed; this is the IPNS default for Ed25519 keys.
+4. Wrap the multihash in a CIDv1 with the `libp2p-key` multicodec (`0x72`).
+5. Encode the CID with a case-insensitive multibase. Neusnet uses base36 (multibase prefix `k`).
+
+This produces the user's IPNS name — the `k51qzi5...`-style identifier seen in examples throughout these documents. It is the native IPFS/IPNS name for an Ed25519 keypair, compatible with standard IPFS tooling. For example, the public key `cb311166beeedd9fb6af4cc8c2bf4ac471dcdde7a71ff032440747e084cf0cc8` (hex) has the IPNS name `k51qzi5uqu5dl8wlbw09j1cpr1i456yb3mv0r5wnpx3wz6qq8pnppkvgqdepc8`.
 
 **Step 2 — Resolve the IPNS name to a directory**
 
@@ -493,12 +496,29 @@ The original signed records must be preserved. A rotation does not rewrite the `
 
 Rotations chain: if A rotates to B and B later rotates to C, the credentials belong to one logical identity, whose current credential is C.
 
+Identity resolution depends only on the set of valid declarations and identity documents a client currently knows. It does not depend on the order in which the client discovered them, or on which successor it accepted before. Clients holding the same evidence must resolve an identity the same way. When a client learns of another declaration, it resolves the identity again from the enlarged set, which may change its earlier result; it must not keep a first-seen or previously accepted choice that would make its result differ from that of another client with the same evidence.
+
+A recovery rotation counts only once it is established that the recovery policy of the chain that reaches its old credential authorizes it (§6.2, §6.3). Until then it has no effect: it does not extend a chain, contest it, or close a loop. Because recovery-policy history is conditional on the documents available (§8.1), a recovery rotation that is valid given the documents a client holds may become invalid when earlier documents are found, and the other way around.
+
 A client follows the chain until it ends or until it reaches a point it cannot follow unambiguously:
 
-- If valid declarations for the same current `old_id` name different new identities, the identity is contested unless one declaration has the authority precedence described below.
-- Several declarations naming the same `new_id` do not create a conflict, although each declaration must still be independently validated.
+- If valid declarations for the same `old_id` name different new identities, the identity is contested unless one declaration has the authority precedence described below. This holds even if the client had accepted one of the successors before it learned of the other declaration.
+- Several valid declarations from the same `old_id` naming the same `new_id` do not create a conflict, although each declaration must still be independently validated.
 - If a chain loops back on itself, traversal ends at the last identity before the repeated identifier. Clients should report the cycle as an invalid or contested identity history rather than continue indefinitely.
-- Once a successor has been accepted, a predecessor cannot initiate another rotation to create a competing branch from that retired credential. Further rotations must originate from the current accepted endpoint of the chain.
+
+A user continuing an identity should therefore issue further rotations from the current endpoint of its chain. A later rotation from a retired credential does not silently redirect the identity, but it is not ignored either: it competes with the existing successor under these rules, leaving the identity contested unless recovery precedence decides between them.
+
+**Merges and loops**
+
+The protocol defines no way to merge identities. If two otherwise independent chains both rotate into the same successor, neither claims it: the two identities are not inferred to belong to the same person merely because they name the same successor. Each chain ends at the credential before the shared successor, and the successor begins a logical identity of its own.
+
+Loops are resolved conservatively, without inventing a canonical identity the history does not establish:
+
+- If exactly one chain leads into a loop, it is followed until it would repeat a credential, and the loop is reported as cyclic.
+- A loop that no chain leads into has no unique earliest credential to serve as its canonical identity. Its credentials remain separate identities, each marked cyclic.
+- If several independent chains lead into the same loop, none of them claims it. Each incoming chain ends at the credential before the loop, and the loop's credentials remain separate identities, each marked cyclic.
+
+These rules concern loops of standard rotations, which are valid on their own signatures. A recovery rotation is judged within the chain that reaches its old credential, and its `recovery_policy` digest names that chain's canonical identity (§6.2). So an authorized recovery rotation that leads back to a credential already in its own chain ends that chain like any other repeated identifier: the chain stops before the repeated credential and is reported as cyclic.
 
 **Precedence between standard and recovery rotations**
 
@@ -587,7 +607,11 @@ A client must compare a proposed change with the last recovery policy it has acc
 
 An invalid or missing quorum must not replace a previously accepted nonempty policy, even if the rest of the identity document has a valid primary signature. A client that has not yet obtained the previously accepted policy cannot safely verify a subsequent change merely from the new identity document. It should retrieve the historical identity documents described in §5.3 and verify the sequence of policy changes. If it cannot establish that history, it must treat the proposed recovery policy as unverified rather than assuming the primary credential can authorize a change from a nonempty policy.
 
+An accepted policy is accepted given the identity documents currently available; it is not proof that the history is complete (§8.1). A client may provisionally accept the policy established by the earliest document it has. If earlier documents later become available, it verifies the history again from the beginning. That can reject a policy change it accepted before, if the newly found earlier policy did not authorize it, and with it any recovery rotation that relied on the rejected policy.
+
 Removing all registered recovery keys requires authorization by the existing quorum. Doing so leaves the identity with an empty recovery policy. If the user later wishes to register recovery keys again, the current primary credential can authorize that change, with `recovery_policy_previous_hash` linking it to the previously accepted empty policy. This is a deliberate consequence of making the empty state reversible: a compromised primary credential can re-establish a recovery policy while the policy is empty.
+
+Combined with the precedence of recovery rotations (§6.1), this goes further than a contest. While the policy is empty, whoever controls the primary credential can register recovery keys and then use them to authorize a recovery rotation of that same credential, which takes precedence over a competing standard rotation by the legitimate owner. This is the intended consequence of having no recovery keys, comparable to leaving an account without a password: a weak configuration the user has chosen, not an invalid identity, and not a reason for other clients to reject its rotations. Clients should warn users prominently about the consequences of having no recovery keys, for example with setup guidance or an explicit acknowledgement. Such warnings do not change protocol validity.
 
 If two different recovery-policy changes are both validly authorized from the same previous policy state but propose different successor policies, clients should treat the policy as contested rather than resolving the conflict by timestamp alone. For a nonempty previous policy, authorization means a valid previous recovery quorum; for an empty previous policy, it means a valid signature from the current primary credential. The same rule applies when two competing changes originate from an empty state: clients must not silently choose between them by timestamp.
 
