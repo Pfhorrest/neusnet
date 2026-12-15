@@ -236,6 +236,14 @@ The extension should treat the browser's current URI as the external target. It 
 
 A user can thus continue browsing the ordinary web as before, while seeing and contributing to a portable layer of evaluation, organization, and discussion associated with the pages they visit.
 
+#### Native Interaction Integration
+
+A browser extension could provide modular integrations with existing websites, detecting users' native interactions with their content and offering to cross-post those interactions to Neusnet. For example, liking or disliking a YouTube video could generate a corresponding Neusnet rating, while posting a comment could create a Neusnet post associated with that video. Subsequent edits or deletions could be synchronized with the corresponding Neusnet records.
+
+Integrations would be implemented as independent, site-specific adapters sharing a common interface and publishing pipeline. This would allow support for additional websites to be developed and distributed independently, without requiring modifications to the core Neusnet client.
+
+Users could configure whether individual interaction types are ignored, offered for confirmation, or automatically cross-posted. This would allow Neusnet to accumulate useful ratings and contributions from activity across the existing web, lowering the barrier to adoption while allowing users to continue participating in their preferred platforms.
+
 ### Fediverse and ActivityPub Clients
 
 A Neusnet-aware client for Mastodon, Pixelfed, PeerTube, Lemmy, or another ActivityPub service could apply Neusnet filtering to the platform's native content.
