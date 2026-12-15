@@ -346,12 +346,10 @@ export type SuccessorResult =
  * earliest of them is reported as `declaration`.
  *
  * Rule 5 (a recovered identity cannot be redirected by the retired
- * credential's standard rotation) follows from rule 1. The specification's
- * further statement that a retired credential cannot start a competing
- * branch after its successor "has been accepted" depends on what a client
- * accepted earlier; this function has no such state, so a standard
- * rotation issued later from the same credential makes the identity
- * contested under rule 4 (recorded in PROGRESS.md).
+credential's standard rotation) follows from rule 1. The result depends
+ * only on the declarations given, not on which successor a client accepted
+ * first (§6.1): a standard rotation issued later from the same credential
+ * makes the identity contested under rule 4.
  */
 export function resolveSuccessor(
   oldId: string,

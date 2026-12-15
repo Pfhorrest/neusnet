@@ -60,6 +60,7 @@ describe('public API (src/index.ts)', () => {
     'resolveRecoveryPolicyHistory',
     // reviews
     'caseFold',
+    'nfkcCasefold',
     'isCanonicalCategory',
     'isCategoryIdentifier',
     'isHashCategory',
@@ -76,6 +77,27 @@ describe('public API (src/index.ts)', () => {
     'reviewState',
     'selectCurrentReviews',
     'shareableRecords',
+    // trust graph
+    'entityKey',
+    'graphUser',
+    'knownParticipants',
+    'reviewPremises',
+    'rootReviewerPremises',
+    'sameEntity',
+    'triangleKey',
+    'inferCategoryAffinity',
+    'inferThroughCategory',
+    'inferThroughUser',
+    'inferUserAffinity',
+    'inferences',
+    'buildLocalReviewGraph',
+    'buildReviewGraph',
+    'countDerivations',
+    'derivationsOf',
+    'distanceLayers',
+    'aggregateLayers',
+    'evaluateRating',
+    'passesThreshold',
     // metadata
     'validateContentReference',
     'isValidContentReference',
@@ -125,7 +147,7 @@ describe('public API (src/index.ts)', () => {
     expect(typeof (api as Record<string, unknown>)[name]).toBe('function');
   });
 
-  it('exports its constants and error class', () => {
+  it('exports its constants and error classes', () => {
     expect(api.NID1_PREFIX).toBe('nid1');
     expect(api.BASE58_ALPHABET).toHaveLength(58);
     expect(api.EMPTY_RECOVERY_POLICY).toEqual({ recovery_keys: [], recovery_threshold: 0 });
@@ -135,5 +157,7 @@ describe('public API (src/index.ts)', () => {
     expect(api.REVIEW_ID_PATTERN.test('review:' + '0'.repeat(64))).toBe(true);
     expect(api.CORE_DIMENSIONS).toEqual(['true', 'good', 'important', 'new']);
     expect(new api.UnrecognizedVersionError(2)).toBeInstanceOf(Error);
+    expect(new api.CategoryInputError('symbol', 'C++', '+', 'message')).toBeInstanceOf(Error);
+    expect(api.ROOT_REVIEWER).toEqual({ kind: 'root-reviewer' });
   });
 });

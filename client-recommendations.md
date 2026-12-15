@@ -52,6 +52,8 @@ A client should distinguish media embedded within a post from media that is the 
 
 ## Identity Recovery and Late-Arriving Reviews
 
+While an identity has no recovery keys, anyone who obtains its primary key can register recovery keys of their own and use them to take the identity over, outranking the owner's own key rotation (`identity.md` §6.2). Clients should make this risk prominent: guide users to register recovery keys when they create an identity, and warn them clearly, or ask for an explicit acknowledgement, before they leave or return an identity to having none. This is guidance for the user's own client; an identity without recovery keys remains valid for everyone else.
+
 A client that accepts a recovery-authorized key rotation must stop treating reviews signed by the recovered identity's predecessor credentials as active reviews. The old signatures may still be cryptographically valid, but those credentials no longer have authority to issue current reviews for the recovered identity. Clients should preserve the distinction between an authenticated historical record and an active contribution.
 
 A recovering client may later encounter predecessor-signed reviews it did not previously know about. Such records may be legitimate earlier contributions that arrived late, or they may have been issued by someone controlling the compromised credential. Their timestamps cannot reliably distinguish those possibilities.
